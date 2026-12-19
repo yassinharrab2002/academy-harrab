@@ -51,6 +51,7 @@ const forms=(kind,message='',status=200)=>{
  return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
  <p role="alert">${message}</p>
  ${logout?'':`<label>البريد الإلكتروني<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>كلمة المرور · 12 حرفًا على الأقل<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
+ ${kind==='login'?'<label>رمز المصادقة الثنائية (إن كانت مفعلة)<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>':''}
  <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a>${kind==='login'?'<p><a href="/password/recover">نسيت كلمة المرور؟</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
 }
 export async function revokeOtherSessions(db,req){
@@ -120,6 +121,14 @@ export async function auth(db,req,kind){
  const ok=await verify(pw,row?.secret||'00000000000000000000000000000000:'+'00'.repeat(64))
  if(!ok||!row)return forms(kind,'بيانات الدخول غير صحيحة.',401)
  uid=row.uid
+ const factor=(await db.query("SELECT data FROM records WHERE kind='totp' AND id=$1",[uid])).rows[0]
+ const state=JSON.parse(factor?.data||'{}')
+ if(state.enabled){
+ const step=verifyCode(openSecret(state.secret,uid),data.get('code')||'',state.last)
+ if(step===null)return forms(kind,'أدخل رمز المصادقة الثنائية الصحيح.',401)
+ const consumed=await db.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({...state,last:step}),uid,factor.data])
+ if(!consumed.rowCount)return forms(kind,'أعد المحاولة برمز جديد.',401)
+ }
  }
  if((await db.query('SELECT blocked FROM users WHERE id=$1',[uid])).rows[0]?.blocked)return forms(kind,'الحساب موقوف.',403)
  attempts.delete(email)
