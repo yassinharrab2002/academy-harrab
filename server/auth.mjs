@@ -52,6 +52,13 @@ const forms=(kind,message='',status=200)=>{
  ${logout?'':`<label>البريد الإلكتروني<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>كلمة المرور · 12 حرفًا على الأقل<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
  <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a></form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
 }
+export async function revokeOtherSessions(db,req){
+ const user=await identity(db,req)
+ if(!user)return new Response('Unauthorized',{status:401})
+ if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin)return new Response('Forbidden',{status:403})
+ await db.query('DELETE FROM sessions WHERE uid=$1 AND digest<>$2',[user.userId,getToken(req)])
+ return new Response(null,{status:303,headers:{Location:'/settings','Cache-Control':'no-store'}})
+}
 let active=0
 const attempts=new Map()
 export async function auth(db,req,kind){
