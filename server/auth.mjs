@@ -1,5 +1,6 @@
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
+import {execFile} from 'node:child_process'
 import {transaction} from './database.mjs'
 import {newSecret,sealSecret,openSecret,verifyCode,enrollmentURI} from './totp.mjs'
 const hash=async(password,salt)=>promisify(scrypt)(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024})
@@ -211,7 +212,9 @@ export async function totpSettings(db,req){
  const secret=newSecret(),next=JSON.stringify({secret:sealSecret(secret,uid),enabled:false,expires:Math.floor(now/1000)+600,last:-1})
  const result=await db.query("INSERT INTO records VALUES('totp',$1,$2) ON CONFLICT(kind,id) DO UPDATE SET data=EXCLUDED.data WHERE records.data=$3",[uid,next,row?.data||''])
  if(!result.rowCount)return reply('Retry',409)
- return reply(enrollmentURI(secret,user.email)+'\nOpen /security/totp to confirm with your authenticator code.')
+ const uri=enrollmentURI(secret,user.email)
+ const {stdout}=await promisify(execFile)('/usr/bin/qrencode',['-t','PNG','-o','-','-l','M','-s','5','-m','4','--',uri],{encoding:'buffer',timeout:3000,maxBuffer:262144})
+ return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>إعداد المصادقة الثنائية</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/responsive.css"><main class="wrap portal"><h1>إعداد تطبيق Authenticator</h1><p>امسح الرمز داخل التطبيق ولا تشاركه مع أي شخص.</p><img width="240" height="240" alt="رمز إعداد المصادقة الثنائية" src="data:image/png;base64,'+stdout.toString('base64')+'"><p>أو أدخل المفتاح يدويًا:</p><code dir="ltr">'+new URL(uri).searchParams.get('secret')+'</code><form method="post" action="/security/totp"><label>كلمة المرور<input type="password" name="password" required maxlength="160"></label><label>رمز التطبيق<input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6"></label><button name="action" value="confirm">تأكيد التفعيل</button></form></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
  }
  if(!row||!state.secret|| (action==='confirm'&&(state.enabled||state.expires<=Math.floor(now/1000))) || (action==='disable'&&!state.enabled))return reply('Invalid enrollment state',409)
  const step=verifyCode(openSecret(state.secret,uid),code,state.last)
