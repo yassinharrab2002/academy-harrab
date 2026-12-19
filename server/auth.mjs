@@ -50,7 +50,7 @@ const forms=(kind,message='',status=200)=>{
  return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
  <p role="alert">${message}</p>
  ${logout?'':`<label>البريد الإلكتروني<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>كلمة المرور · 12 حرفًا على الأقل<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
- <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a></form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
+ <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a>${kind==='login'?'<p><a href="/password/recover">نسيت كلمة المرور؟</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
 }
 export async function revokeOtherSessions(db,req){
  const user=await identity(db,req)
@@ -132,6 +132,12 @@ export async function auth(db,req,kind){
 export async function recovery(db,req,issue=false){
  const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Type':'text/plain; charset=utf-8'}
  const reply=(message,status=200)=>new Response(message,{status,headers})
+ if(req.method==='GET'&&issue){
+ const actor=await identity(db,req)
+ const owner=JSON.parse((await db.query("SELECT data FROM records WHERE kind='owner' AND id='primary'")).rows[0]?.data||'{}').uid
+ if(!actor||actor.userId!==owner)return reply('Forbidden',403)
+ return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>استعادة حساب طالب | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><main class="wrap portal"><h1>استعادة حساب طالب</h1><p>تحقق من هوية الطالب قبل إصدار الرمز. الرمز صالح لمدة 15 دقيقة ويستخدم مرة واحدة. سلّمه عبر قناة آمنة.</p><form method="post"><label>البريد الإلكتروني للطالب<input type="email" name="email" required maxlength="180"></label><button class="btn primary">إصدار رمز الاستعادة</button></form><a href="/admin/overview">العودة للإدارة</a></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+ }
  if(req.method==='GET'&&!issue)return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>استعادة كلمة المرور</title><link rel="stylesheet" href="/responsive.css"><main><h1>استعادة كلمة المرور</h1><p>اطلب رمزًا مؤقتًا من إدارة الأكاديمية عبر قناة موثوقة.</p><form method="post"><label>الرمز<input name="token" required maxlength="64"></label><label>كلمة المرور الجديدة<input type="password" name="password" required minlength="12" maxlength="160" autocomplete="new-password"></label><label>التأكيد<input type="password" name="confirm" required maxlength="160" autocomplete="new-password"></label><button>استعادة الحساب</button></form><a href="/login">تسجيل الدخول</a></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
  if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply('Forbidden',403)
  const data=new URLSearchParams(await req.text())
