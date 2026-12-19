@@ -1,5 +1,5 @@
 import http from 'node:http'
-import {auth,identity,setupOwner} from './auth.mjs'
+import {auth,identity,setupOwner,revokeOtherSessions} from './auth.mjs'
 import {openDatabase,adapter} from './database.mjs'
 import {serve} from './service.mjs'
 const env=process.env
@@ -43,6 +43,7 @@ async function boot(){
  for(const name of ['origin','cookie','content-type'])if(input.headers[name])headers.set(name,input.headers[name])
  const req=new Request(url,{headers,method:input.method,body})
  const kind=url.pathname.slice(1)
+ if(kind==='sessions/revoke-others')return revokeOtherSessions(pool,req)
  if(['login','logout','register'].includes(kind))return auth(pool,req,kind)
  return serve(req,db,await identity(pool,req))
  }
@@ -57,7 +58,7 @@ async function boot(){
  headers['content-security-policy']=input.url.split('?')[0]==='/worker.js'?
  "default-src 'none'; script-src https://cdn.jsdelivr.net 'unsafe-eval' 'wasm-unsafe-eval'; connect-src https://cdn.jsdelivr.net":
  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
- if(input.url!=='/'&&!['/robots.txt','/sitemap.xml','/hero.svg'].includes(input.url))headers['x-robots-tag']='noindex'
+ if(!['/','/robots.txt','/sitemap.xml','/hero.svg','/courses','/about'].includes(input.url.split('?')[0]))headers['x-robots-tag']='noindex'
  const bytes=Buffer.from(await r.arrayBuffer())
  res.writeHead(r.status,headers);res.end(input.method==='HEAD'?undefined:bytes)
  }catch(e){console.error('Request failed:',e.code||e.name);res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}
