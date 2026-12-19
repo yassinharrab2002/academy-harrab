@@ -1,6 +1,7 @@
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
 import {transaction} from './database.mjs'
+import {newSecret,sealSecret,openSecret,verifyCode,enrollmentURI} from './totp.mjs'
 const hash=async(password,salt)=>promisify(scrypt)(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024})
 async function encode(password){
  const salt=randomBytes(16).toString('hex')
@@ -170,5 +171,48 @@ export async function recovery(db,req,issue=false){
  return true
  })
  return ok?redirect('/login',setCookie('',0)):reply('Invalid or expired recovery code',403)
+ }finally{active--}
+}
+
+export async function totpSettings(db,req){
+ const user=await identity(db,req)
+ const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Type':'text/plain; charset=utf-8'}
+ const reply=(message,status=200)=>new Response(message,{status,headers})
+ if(!user)return reply('Unauthorized',401)
+ const uid=user.userId
+ const read=async()=> (await db.query("SELECT data FROM records WHERE kind='totp' AND id=$1",[uid])).rows[0]
+ if(req.method==='GET'){
+ const row=await read(),enabled=row&&JSON.parse(row.data).enabled
+ return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>المصادقة الثنائية</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/responsive.css"><main class="wrap portal"><h1>المصادقة الثنائية</h1><p>'+(enabled?'مفعلة':'غير مفعلة')+'</p><form method="post"><label>كلمة المرور الحالية<input type="password" name="password" required maxlength="160"></label><label>رمز التطبيق (للتأكيد أو التعطيل)<input name="code" inputmode="numeric" maxlength="6"></label>'+(enabled?'<button name="action" value="disable">تعطيل</button>':'<button name="action" value="begin">إنشاء مفتاح</button><button name="action" value="confirm">تأكيد التفعيل</button>')+'</form><a href="/settings">الإعدادات</a></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+ }
+ if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply('Forbidden',403)
+ const data=new URLSearchParams(await req.text()),pw=data.get('password')||'',action=data.get('action'),code=data.get('code')||''
+ if(!valid(user.email,pw)||!['begin','confirm','disable'].includes(action))return reply('Invalid fields',400)
+ const key='totp:'+uid,now=Date.now()
+ for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k)
+ const count=attempts.get(key)||{n:0,until:now+600000}
+ if(count.n>=8||active>=2||attempts.size>=2000)return reply('Try later',429)
+ attempts.set(key,{n:count.n+1,until:count.until});active++
+ try{
+ const account=(await db.query('SELECT i.secret FROM identities i JOIN users u ON u.id=i.uid WHERE i.uid=$1 AND u.blocked=0',[uid])).rows[0]
+ if(!account||!await verify(pw,account.secret))return reply('Invalid password',403)
+ const row=await read(),state=JSON.parse(row?.data||'{}')
+ if(action==='begin'){
+ if(state.enabled)return reply('Already enabled',409)
+ const secret=newSecret(),next=JSON.stringify({secret:sealSecret(secret,uid),enabled:false,expires:Math.floor(now/1000)+600,last:-1})
+ const result=await db.query("INSERT INTO records VALUES('totp',$1,$2) ON CONFLICT(kind,id) DO UPDATE SET data=EXCLUDED.data WHERE records.data=$3",[uid,next,row?.data||''])
+ if(!result.rowCount)return reply('Retry',409)
+ return reply(enrollmentURI(secret,user.email)+'\nOpen /security/totp to confirm with your authenticator code.')
+ }
+ if(!row||!state.secret|| (action==='confirm'&&(state.enabled||state.expires<=Math.floor(now/1000))) || (action==='disable'&&!state.enabled))return reply('Invalid enrollment state',409)
+ const step=verifyCode(openSecret(state.secret,uid),code,state.last)
+ if(step===null)return reply('Invalid code',403)
+ const ok=await transaction(db,async c=>{
+ const result=action==='disable'?await c.query("DELETE FROM records WHERE kind='totp' AND id=$1 AND data=$2",[uid,row.data]):await c.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({secret:state.secret,enabled:true,last:step}),uid,row.data])
+ if(!result.rowCount)return false
+ await c.query('DELETE FROM sessions WHERE uid=$1 AND digest<>$2',[uid,getToken(req)])
+ return true
+ })
+ return ok?new Response(null,{status:303,headers:{Location:'/security/totp','Cache-Control':'no-store'}}):reply('Retry',409)
  }finally{active--}
 }
