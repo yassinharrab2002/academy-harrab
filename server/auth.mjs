@@ -128,3 +128,41 @@ export async function auth(db,req,kind){
  return redirect('/account',setCookie(token,43200))
  }finally{active--}
 }
+
+export async function recovery(db,req,issue=false){
+ const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Type':'text/plain; charset=utf-8'}
+ const reply=(message,status=200)=>new Response(message,{status,headers})
+ if(req.method==='GET'&&!issue)return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>استعادة كلمة المرور</title><link rel="stylesheet" href="/responsive.css"><main><h1>استعادة كلمة المرور</h1><p>اطلب رمزًا مؤقتًا من إدارة الأكاديمية عبر قناة موثوقة.</p><form method="post"><label>الرمز<input name="token" required maxlength="64"></label><label>كلمة المرور الجديدة<input type="password" name="password" required minlength="12" maxlength="160" autocomplete="new-password"></label><label>التأكيد<input type="password" name="confirm" required maxlength="160" autocomplete="new-password"></label><button>استعادة الحساب</button></form><a href="/login">تسجيل الدخول</a></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+ if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply('Forbidden',403)
+ const data=new URLSearchParams(await req.text())
+ const owner=JSON.parse((await db.query("SELECT data FROM records WHERE kind='owner' AND id='primary'")).rows[0]?.data||'{}').uid
+ if(issue){
+ const actor=await identity(db,req)
+ if(!actor||actor.userId!==owner)return reply('Forbidden',403)
+ const email=(data.get('email')||'').trim().toLowerCase()
+ const target=(await db.query('SELECT i.uid FROM identities i JOIN users u ON u.id=i.uid WHERE i.email=$1 AND u.blocked=0',[email])).rows[0]
+ if(!target||target.uid===owner)return reply('Account unavailable',404)
+ const token=randomBytes(32).toString('hex')
+ await db.query("INSERT INTO records VALUES('password_reset',$1,$2) ON CONFLICT(kind,id) DO UPDATE SET data=EXCLUDED.data",[target.uid,JSON.stringify({digest:digest(token),expires:Math.floor(Date.now()/1000)+900})])
+ return reply(token)
+ }
+ const token=data.get('token')||'',pw=data.get('password')||''
+ if(!/^[a-f0-9]{64}$/.test(token)||pw.length<12||pw.length>160||pw!==data.get('confirm'))return reply('Invalid recovery fields',400)
+ if(active>=2)return reply('Try later',429)
+ active++
+ try{
+ const key=digest(token)
+ const row=(await db.query("SELECT id FROM records WHERE kind='password_reset' AND data::jsonb->>'digest'=$1 AND (data::jsonb->>'expires')::bigint>extract(epoch from now())",[key])).rows[0]
+ if(!row||row.id===owner)return reply('Invalid or expired recovery code',403)
+ const secret=await encode(pw)
+ const ok=await transaction(db,async c=>{
+ const consumed=await c.query("DELETE FROM records WHERE kind='password_reset' AND id=$1 AND data::jsonb->>'digest'=$2 AND (data::jsonb->>'expires')::bigint>extract(epoch from now()) RETURNING id",[row.id,key])
+ if(!consumed.rowCount)return false
+ const changed=await c.query('UPDATE identities SET secret=$1 WHERE uid=$2 AND EXISTS(SELECT 1 FROM users WHERE id=$2 AND blocked=0)',[secret,row.id])
+ if(!changed.rowCount)return false
+ await c.query('DELETE FROM sessions WHERE uid=$1',[row.id])
+ return true
+ })
+ return ok?redirect('/login',setCookie('',0)):reply('Invalid or expired recovery code',403)
+ }finally{active--}
+}
