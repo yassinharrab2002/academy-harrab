@@ -52,7 +52,7 @@ const forms=(kind,message='',status=200)=>{
  return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
  <p role="alert">${message}</p>
  ${logout?'':`<label>البريد الإلكتروني<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>كلمة المرور · 12 حرفًا على الأقل<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
- ${kind==='login'?'<label>رمز المصادقة الثنائية (إن كانت مفعلة)<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>':''}
+ ${kind==='login'?'<label>رمز المصادقة الثنائية (إن كانت مفعلة)<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="32"></label>':''}
  <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a>${kind==='login'?'<p><a href="/password/recover">نسيت كلمة المرور؟</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
 }
 export async function revokeOtherSessions(db,req){
@@ -125,9 +125,12 @@ export async function auth(db,req,kind){
  const factor=(await db.query("SELECT data FROM records WHERE kind='totp' AND id=$1",[uid])).rows[0]
  const state=JSON.parse(factor?.data||'{}')
  if(state.enabled){
- const step=verifyCode(openSecret(state.secret,uid),data.get('code')||'',state.last)
- if(step===null)return forms(kind,'أدخل رمز المصادقة الثنائية الصحيح.',401)
- const consumed=await db.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({...state,last:step}),uid,factor.data])
+ const supplied=(data.get('code')||'').trim().toLowerCase()
+ const step=verifyCode(openSecret(state.secret,uid),supplied,state.last)
+ const backup=/^[a-f0-9]{32}$/.test(supplied)?digest(supplied):''
+ const backups=Array.isArray(state.backups)?state.backups:[]
+ if(step===null&&(!backup||!backups.includes(backup)))return forms(kind,'أدخل رمز المصادقة الثنائية الصحيح.',401)
+ const consumed=await db.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({...state,last:step===null?state.last:step,backups:step===null?backups.filter(x=>x!==backup):backups}),uid,factor.data])
  if(!consumed.rowCount)return forms(kind,'أعد المحاولة برمز جديد.',401)
  }
  }
@@ -219,12 +222,14 @@ export async function totpSettings(db,req){
  if(!row||!state.secret|| (action==='confirm'&&(state.enabled||state.expires<=Math.floor(now/1000))) || (action==='disable'&&!state.enabled))return reply('Invalid enrollment state',409)
  const step=verifyCode(openSecret(state.secret,uid),code,state.last)
  if(step===null)return reply('Invalid code',403)
+ const backupCodes=action==='confirm'?Array.from({length:8},()=>randomBytes(16).toString('hex')):[]
  const ok=await transaction(db,async c=>{
- const result=action==='disable'?await c.query("DELETE FROM records WHERE kind='totp' AND id=$1 AND data=$2",[uid,row.data]):await c.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({secret:state.secret,enabled:true,last:step}),uid,row.data])
+ const result=action==='disable'?await c.query("DELETE FROM records WHERE kind='totp' AND id=$1 AND data=$2",[uid,row.data]):await c.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({secret:state.secret,enabled:true,last:step,backups:backupCodes.map(digest)}),uid,row.data])
  if(!result.rowCount)return false
  await c.query('DELETE FROM sessions WHERE uid=$1 AND digest<>$2',[uid,getToken(req)])
  return true
  })
+ if(ok&&action==='confirm')return reply('Save these eight single-use recovery codes securely. They will not be displayed again.\n'+backupCodes.join('\n'))
  return ok?new Response(null,{status:303,headers:{Location:'/security/totp','Cache-Control':'no-store'}}):reply('Retry',409)
  }finally{active--}
 }
