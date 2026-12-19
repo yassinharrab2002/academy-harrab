@@ -1,4 +1,4 @@
-import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
+import {createHmac,randomBytes,timingSafeEqual,createCipheriv,createDecipheriv} from 'node:crypto'
 const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 export function base32(bytes){
  let bits=0,value=0,out=''
@@ -25,4 +25,25 @@ export function verifyCode(secret,code,last=-1,now=Date.now()){
 }
 export function enrollmentURI(secret,email){
  return 'otpauth://totp/'+encodeURIComponent('Academy Harrab:'+email)+'?secret='+base32(Buffer.from(secret,'hex'))+'&issuer=Academy%20Harrab&algorithm=SHA1&digits=6&period=30'
+}
+
+function encryptionKey(){
+ const key=process.env.ACADEMY_TOTP_KEY||''
+ if(!/^[a-fA-F0-9]{64}$/.test(key))throw Error('ACADEMY_TOTP_KEY must contain 32 random bytes in hex')
+ return Buffer.from(key,'hex')
+}
+export function sealSecret(secret,uid){
+ if(!/^[a-f0-9]{40}$/.test(secret))throw Error('Invalid secret')
+ const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',encryptionKey(),iv)
+ cipher.setAAD(Buffer.from('academy-totp:v1:'+uid))
+ const encrypted=Buffer.concat([cipher.update(secret,'utf8'),cipher.final()])
+ return ['v1',iv.toString('hex'),cipher.getAuthTag().toString('hex'),encrypted.toString('hex')].join(':')
+}
+export function openSecret(value,uid){
+ const [version,iv,tag,data,...extra]=String(value).split(':')
+ if(version!=='v1'||extra.length||! /^[a-f0-9]{24}$/.test(iv)||! /^[a-f0-9]{32}$/.test(tag)||! /^[a-f0-9]{80}$/.test(data))throw Error('Invalid encrypted TOTP secret')
+ const cipher=createDecipheriv('aes-256-gcm',encryptionKey(),Buffer.from(iv,'hex'))
+ cipher.setAAD(Buffer.from('academy-totp:v1:'+uid))
+ cipher.setAuthTag(Buffer.from(tag,'hex'))
+ return Buffer.concat([cipher.update(Buffer.from(data,'hex')),cipher.final()]).toString('utf8')
 }
