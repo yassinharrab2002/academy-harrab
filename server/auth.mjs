@@ -59,6 +59,34 @@ export async function revokeOtherSessions(db,req){
  await db.query('DELETE FROM sessions WHERE uid=$1 AND digest<>$2',[user.userId,getToken(req)])
  return new Response(null,{status:303,headers:{Location:'/settings','Cache-Control':'no-store'}})
 }
+export async function changePassword(db,req){
+ const user=await identity(db,req)
+ if(!user)return new Response('Unauthorized',{status:401})
+ if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return new Response('Forbidden',{status:403})
+ const data=new URLSearchParams(await req.text()),current=data.get('current')||'',next=data.get('password')||''
+ if(!valid(user.email,current)||!valid(user.email,next)||next===current||next!==data.get('confirm'))return new Response('Invalid password fields',{status:400})
+ const owner=(await db.query("SELECT data FROM records WHERE kind='owner' AND id='primary'")).rows[0]
+ if(owner&&JSON.parse(owner.data).uid===user.userId)return new Response('Owner password is managed by deployment configuration',{status:403})
+ const now=Date.now(),key='password:'+user.userId
+ for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k)
+ const count=attempts.get(key)||{n:0,until:now+600000}
+ if(count.n>=5||active>=3||attempts.size>=2000)return new Response('Try later',{status:429})
+ attempts.set(key,{n:count.n+1,until:count.until});active++
+ try{
+ const row=(await db.query('SELECT i.secret FROM identities i JOIN users u ON u.id=i.uid WHERE i.uid=$1 AND u.blocked=0',[user.userId])).rows[0]
+ if(!row||!await verify(current,row.secret))return new Response('Invalid current password',{status:403})
+ const secret=await encode(next)
+ const changed=await transaction(db,async c=>{
+ const result=await c.query('UPDATE identities SET secret=$1 WHERE uid=$2 AND secret=$3',[secret,user.userId,row.secret])
+ if(!result.rowCount)return false
+ await c.query('DELETE FROM sessions WHERE uid=$1 AND digest<>$2',[user.userId,getToken(req)])
+ return true
+ })
+ if(!changed)return new Response('Retry password change',{status:409})
+ attempts.delete(key)
+ return new Response(null,{status:303,headers:{Location:'/settings?password=changed','Cache-Control':'no-store'}})
+ }finally{active--}
+}
 let active=0
 const attempts=new Map()
 export async function auth(db,req,kind){
