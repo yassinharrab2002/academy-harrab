@@ -72,7 +72,9 @@ export async function migrate(pool,dir=folder){
 }
 export async function openDatabase(url,bootstrap){
  await provision(url,bootstrap)
- const pool=new pg.Pool({...config(url),max:6,idleTimeoutMillis:20000})
+ const max=Number(process.env.ACADEMY_DB_POOL_MAX??4)
+ if(!Number.isInteger(max)||max<1||max>12)throw Error('ACADEMY_DB_POOL_MAX must be an integer between 1 and 12')
+ const pool=new pg.Pool({...config(url),max,idleTimeoutMillis:20000})
  pool.on('error',err=>console.error('Idle PostgreSQL connection error',err.code))
  try{
  const role=(await pool.query('SELECT rolsuper,rolcreaterole,rolbypassrls FROM pg_roles WHERE rolname=current_user')).rows[0]
