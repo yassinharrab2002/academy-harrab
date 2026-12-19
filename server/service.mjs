@@ -1,4 +1,7 @@
 import {randomBytes} from 'node:crypto'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+const runQR=promisify(execFile)
 import payload from './content.mjs'
 const {assets,course:C}=payload
 const source=Object.fromEntries(C.parts.flat().map(l=>[l.id,l]))
@@ -275,13 +278,23 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const certs=await rows("SELECT r.data,u.email FROM records r JOIN users u ON u.id=r.id WHERE r.kind='certificate' ORDER BY (r.data::jsonb->>'issued')::bigint DESC LIMIT 200")
  return send(top+`<title>إدارة الشهادات | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><h1>إدارة الشهادات</h1><a href="/admin/overview">العودة إلى الإدارة</a></section><section>${certs.map(row=>{const c=JSON.parse(row.data);return '<article><h3>'+esc(row.email)+'</h3><p>'+esc(c.token)+'</p><p>'+(c.revoked?'ملغاة':'صالحة')+'</p>'+(c.revoked?'':'<button class="btn" data-revoke-certificate="'+esc(c.token)+'">إلغاء الشهادة</button>')+'</article>'}).join('')||'<p>لا توجد شهادات.</p>'}</section><p id="revokeStatus" role="status"></p><script src="/certificate-admin.js"></script></main></body></html>`)
  }
+ if(path==='certificates/qr'&&!post){
+ const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first()
+ if(!record)fail('لم تصدر شهادة',404)
+ const c=JSON.parse(record.data)
+ if(c.revoked)fail('الشهادة ملغاة',403)
+ if(!/^[a-f0-9]{48}$/.test(c.token))fail('رقم غير صالح',500)
+ const verification=url.origin+'/verify-certificate?token='+c.token
+ const {stdout}=await runQR('/usr/bin/qrencode',['-t','PNG','-o','-','-l','M','-s','5','-m','4','--',verification],{encoding:'buffer',timeout:3000,maxBuffer:262144})
+ return new Response(stdout,{headers:{'Content-Type':'image/png','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
+ }
  if(path==='certificates/print'&&!post){
  const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first()
  if(!record)fail('لم تصدر شهادة',404)
  const c=JSON.parse(record.data)
  if(c.revoked)fail('الشهادة ملغاة',403)
  const verification=url.origin+'/verify-certificate?token='+encodeURIComponent(c.token)
- return send(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شهادة الإتمام | Academy Harrab</title><style>body{margin:0;background:#eef2f7;color:#172b4d;font-family:system-ui,sans-serif}main{box-sizing:border-box;max-width:1000px;margin:32px auto;padding:clamp(20px,5vw,64px);border:8px double #b08a42;background:white;text-align:center}h1{font-size:clamp(28px,5vw,52px)}h2{font-size:clamp(20px,4vw,36px)}p{line-height:1.8}code,a{overflow-wrap:anywhere}button{padding:12px 24px;cursor:pointer}nav{text-align:center;padding:16px}@page{size:A4 landscape;margin:12mm}@media print{nav{display:none}body{background:white}main{margin:0;max-width:none;break-inside:avoid}}</style></head><body><nav><a href="/certificates">العودة</a> <button onclick="window.print()">طباعة / حفظ PDF</button></nav><main><p>ACADEMY HARRAB</p><h1>شهادة إتمام</h1><p>تشهد الأكاديمية بإتمام اختبارات المنهج</p><h2 dir="ltr">${esc(c.course)}</h2><p>عدد الوحدات المجتازة: ${esc(c.units)}</p><p>تاريخ الإصدار: ${esc(new Date(c.issued*1000).toISOString().slice(0,10))}</p><p>رقم الشهادة</p><code dir="ltr">${esc(c.token)}</code><p><a href="${esc(verification)}">التحقق من سجل الشهادة</a></p><small>شهادة إتمام داخلية غير معتمدة حكوميًا. لا تتضمن إثبات هوية حاملها.</small></main></body></html>`)
+ return send(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شهادة الإتمام | Academy Harrab</title><style>body{margin:0;background:#eef2f7;color:#172b4d;font-family:system-ui,sans-serif}main{box-sizing:border-box;max-width:1000px;margin:32px auto;padding:clamp(20px,5vw,64px);border:8px double #b08a42;background:white;text-align:center}h1{font-size:clamp(28px,5vw,52px)}h2{font-size:clamp(20px,4vw,36px)}p{line-height:1.8}code,a{overflow-wrap:anywhere}button{padding:12px 24px;cursor:pointer}nav{text-align:center;padding:16px}@page{size:A4 landscape;margin:12mm}@media print{nav{display:none}body{background:white}main{margin:0;max-width:none;break-inside:avoid}}</style></head><body><nav><a href="/certificates">العودة</a> <button onclick="window.print()">طباعة / حفظ PDF</button></nav><main><p>ACADEMY HARRAB</p><h1>شهادة إتمام</h1><p>تشهد الأكاديمية بإتمام اختبارات المنهج</p><h2 dir="ltr">${esc(c.course)}</h2><p>عدد الوحدات المجتازة: ${esc(c.units)}</p><p>تاريخ الإصدار: ${esc(new Date(c.issued*1000).toISOString().slice(0,10))}</p><p>رقم الشهادة</p><code dir="ltr">${esc(c.token)}</code><p><img src="/certificates/qr" width="150" height="150" alt="رمز التحقق من الشهادة"></p><p><a href="${esc(verification)}">التحقق من سجل الشهادة</a></p><small>شهادة إتمام داخلية غير معتمدة حكوميًا. لا تتضمن إثبات هوية حاملها.</small></main></body></html>`)
  }
  if(path==='certificates/issue'&&post){
  const total=C.parts.length
