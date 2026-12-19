@@ -1,0 +1,25 @@
+export const locales=['ar','en']
+export function localeOf(req){
+ const url=new URL(req.url)
+ const requested=url.searchParams.get('lang')
+ if(locales.includes(requested))return requested
+ const cookie=(req.headers.get('cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('academy_lang='))?.slice(13)
+ return locales.includes(cookie)?cookie:'ar'
+}
+export const direction=locale=>locale==='en'?'ltr':'rtl'
+const dictionary={
+ home:['الرئيسية','Home'],courses:['الدورات','Courses'],about:['عن الأكاديمية','About the academy'],dashboard:['لوحة التعلم','Dashboard'],study:['مركز الدراسة','Study hub'],library:['المكتبة','Library'],exams:['الاختبارات','Exams'],roadmap:['خارطة التعلم','Learning roadmap'],portfolio:['المشاريع','Projects'],certificates:['الشهادات','Certificates'],account:['الحساب','Account'],settings:['الإعدادات','Settings'],notifications:['الإشعارات','Notifications'],achievements:['الإنجازات','Achievements'],help:['المساعدة','Help'],login:['تسجيل الدخول','Sign in'],register:['إنشاء حساب','Create account'],logout:['تسجيل الخروج','Sign out'],security:['الأمان','Security'],admin:['الإدارة','Administration'],language:['اللغة','Language'],email:['البريد الإلكتروني','Email'],password:['كلمة المرور','Password'],forgot:['نسيت كلمة المرور؟','Forgot password?'],save:['حفظ','Save'],cancel:['إلغاء','Cancel'],loading:['جارٍ التحميل…','Loading…'],learning:['التعلم','Learning'],assessment:['التقييم','Assessment']
+}
+export function t(locale,key){
+ const pair=dictionary[key]
+ if(!pair)throw Error('Unknown translation key: '+key)
+ return pair[locale==='en'?1:0]
+}
+export function languageResponse(req){
+ if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin)return new Response('Forbidden',{status:403})
+ return req.text().then(body=>{
+ const lang=new URLSearchParams(body).get('lang')
+ if(!locales.includes(lang))return new Response('Invalid language',{status:400})
+ return new Response(null,{status:303,headers:{Location:'/','Set-Cookie':'academy_lang='+lang+'; Path=/; Secure; SameSite=Lax; Max-Age=31536000','Cache-Control':'no-store'}})
+ })
+}
