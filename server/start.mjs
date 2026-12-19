@@ -1,5 +1,5 @@
 import http from 'node:http'
-import {auth,identity,setupOwner,revokeOtherSessions} from './auth.mjs'
+import {auth,identity,setupOwner,revokeOtherSessions,changePassword} from './auth.mjs'
 import {openDatabase,adapter} from './database.mjs'
 import {serve} from './service.mjs'
 const env=process.env
@@ -43,6 +43,7 @@ async function boot(){
  for(const name of ['origin','cookie','content-type'])if(input.headers[name])headers.set(name,input.headers[name])
  const req=new Request(url,{headers,method:input.method,body})
  const kind=url.pathname.slice(1)
+ if(kind==='password/change')return changePassword(pool,req)
  if(kind==='sessions/revoke-others')return revokeOtherSessions(pool,req)
  if(['login','logout','register'].includes(kind))return auth(pool,req,kind)
  return serve(req,db,await identity(pool,req))
