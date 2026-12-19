@@ -18,6 +18,13 @@ async function call(path,userId='',body,status=200,from=origin){
  return res.headers.get('content-type')?.includes('json')?JSON.parse(txt):txt
 }
 assert.match(await call(''),/canonical/)
+assert.match(await call(''),/academyHero/)
+for(const p of ['courses','about'])assert.match(await call(p),/Academy Harrab/)
+for(const p of ['dashboard','settings','notifications','achievements','help','admin/overview'])await call(p,'',null,302)
+assert.match(await call('responsive.css'),/prefers-reduced-motion/)
+assert.match(await call('theme.js'),/localStorage/)
+for(const p of ['dashboard','settings','notifications','achievements','help'])assert.match(await call(p,'s'),/Academy Harrab/)
+await call('admin/overview','s',null,403)
 await call('learn','',null,302)
 for(const p of ['api/catalog','course.js','app.js','api/lesson?id=0-0','api/admin','api/project?id=0'])await call(p,'',null,401)
 assert.equal((await call('api/me','s')).admin,false)
@@ -25,6 +32,7 @@ await call('api/admin','s',null,403)
 await call('api/catalog','s',null,402)
 await call('api/time','s',{},403,'https://elsewhere.example')
 await pool.query(`insert into records values('owner','primary','{"uid":"o"}')`)
+assert.match(await call('admin/overview','o'),/OWNER CONSOLE/)
 const a=await call('api/admin','o')
 await call('api/admin/settings','o',{...a.cfg,minutes:1})
 for(let i=0;i<4;i++){
