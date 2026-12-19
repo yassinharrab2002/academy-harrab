@@ -1,3 +1,4 @@
+import {randomBytes} from 'node:crypto'
 import payload from './content.mjs'
 const {assets,course:C}=payload
 const source=Object.fromEntries(C.parts.flat().map(l=>[l.id,l]))
@@ -72,7 +73,7 @@ function studyPage(names,activity,days,drafts){
 function certificateCenter(scores,certificate){
  const passed=new Set(scores.filter(x=>Number(x.score)>=Number(x.threshold)).map(x=>Number(x.unit)).filter(n=>Number.isInteger(n)&&n>=0&&n<C.parts.length))
  const total=C.parts.length,ready=total>0&&passed.size===total
- return top+`<title>مركز الإنجاز | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><h1>مركز الإنجاز والشهادات</h1><p>متابعة أهلية إتمام المنهج بناءً على نتائج اختبارات الوحدات المسجلة.</p></section><article><h2>Python — Academy Harrab</h2><p>${passed.size} / ${total} وحدة مجتازة</p><progress max="${total||1}" value="${passed.size}"></progress><p>${ready?'استوفيت شرط اجتياز اختبارات الوحدات':'أكمل اختبارات الوحدات المتبقية'}</p>${certificate?'<p>رقم شهادة الإتمام: <strong>'+esc(certificate.token)+'</strong></p><p>شهادة إتمام داخلية من الأكاديمية وليست اعتمادًا حكوميًا.</p>':ready?'<p>أنت مؤهل لإصدار شهادة إتمام داخلية.</p>':'<p>لم تصدر شهادة بعد.</p>'}<a class="btn primary" href="/exams">نتائج الاختبارات</a></article><section><h2>حالة الوحدات</h2><div class="grid">${C.parts.map((_,i)=>'<article><h3>الوحدة '+(i+1)+'</h3><p>'+(passed.has(i)?'مجتازة':'لم تجتز بعد')+'</p></article>').join('')}</div></section></main></body></html>`
+ return top+`<title>مركز الإنجاز | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><h1>مركز الإنجاز والشهادات</h1><p>متابعة أهلية إتمام المنهج بناءً على نتائج اختبارات الوحدات المسجلة.</p></section><article><h2>Python — Academy Harrab</h2><p>${passed.size} / ${total} وحدة مجتازة</p><progress max="${total||1}" value="${passed.size}"></progress><p>${ready?'استوفيت شرط اجتياز اختبارات الوحدات':'أكمل اختبارات الوحدات المتبقية'}</p>${certificate?'<p>رقم شهادة الإتمام: <strong>'+esc(certificate.token)+'</strong></p><p>شهادة إتمام داخلية من الأكاديمية وليست اعتمادًا حكوميًا.</p>':ready?'<p>أنت مؤهل لإصدار شهادة إتمام داخلية.</p><button class="btn primary" id="issueCertificate">إصدار شهادة الإتمام</button><p id="certificateStatus" role="status"></p><script src="/certificate.js"></script>':'<p>لم تصدر شهادة بعد.</p>'}<a class="btn primary" href="/exams">نتائج الاختبارات</a></article><section><h2>حالة الوحدات</h2><div class="grid">${C.parts.map((_,i)=>'<article><h3>الوحدة '+(i+1)+'</h3><p>'+(passed.has(i)?'مجتازة':'لم تجتز بعد')+'</p></article>').join('')}</div></section></main></body></html>`
 }
 
 function examCenter(scores){
@@ -125,6 +126,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-sw.js')return send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate'||e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>new Response('<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Academy Harrab</title><h1>لا يوجد اتصال بالإنترنت</h1><p>أعد الاتصال لمتابعة التعلم بأمان.</p><a href=\"/\">إعادة المحاولة</a></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})))});",'text/javascript')
  if(path==='pwa.js')return send("if('serviceWorker' in navigator&&window.isSecureContext)window.addEventListener('load',()=>navigator.serviceWorker.register('/academy-sw.js').catch(()=>{}));",'text/javascript')
  if(path==='study-goal.js')return send("document.getElementById('studyGoal')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,b=form.querySelector('button'),status=document.getElementById('goalStatus');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/activity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'goal',item:'weekly',value:document.getElementById('goalMinutes').value})});if(!r.ok)throw Error();location.reload()}catch{status.textContent='تعذر حفظ الهدف';b.disabled=false}})",'text/javascript')
+ if(path==='certificate.js')return send("document.getElementById('issueCertificate')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;try{const r=await fetch('/certificates/issue',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error();location.reload()}catch{document.getElementById('certificateStatus').textContent='تعذر إصدار الشهادة';b.disabled=false}})",'text/javascript')
  if(path==='reference.js')return send(referenceJS,'text/javascript')
  if(path==='theme.js')return send(themeJS,'text/javascript')
  if(path==='responsive.css')return send(responsiveCSS,'text/css')
@@ -252,7 +254,15 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='library')return send(library(await titles(),url.searchParams.get('q')||'',await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))
  if(path==='portfolio')return send(portfolio(await history(),await rows('SELECT item,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC',id)))
  if(path==='roadmap')return send(roadmap(await titles(),await history()))
- if(path==='certificates/issue'&&post)fail('استخدم واجهة إصدار الشهادات بعد اكتمال تفعيلها',409)
+ if(path==='certificates/issue'&&post){
+ const total=C.parts.length
+ const passed=await q('SELECT count(DISTINCT unit) AS n FROM attempts WHERE uid=? AND score>=threshold AND unit>=0 AND unit<?',id,total).first()
+ if(!total||Number(passed.n)!==total)fail('أكمل جميع اختبارات الوحدات أولًا',403)
+ const certificate={token:randomBytes(24).toString('hex'),issued:now,units:total,course:'Python — Academy Harrab'}
+ await q("INSERT INTO records VALUES('certificate',?,?) ON CONFLICT(kind,id) DO NOTHING",id,JSON.stringify(certificate)).run()
+ const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first()
+ return json({certificate:JSON.parse(record.data)})
+ }
  if(path==='certificates'){const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first();return send(certificateCenter(await rows('SELECT unit,score,threshold FROM attempts WHERE uid=?',id),record?JSON.parse(record.data):null))}
  if(path==='exams')return send(examCenter(await rows('SELECT unit,attempt,stamp,score,threshold FROM attempts WHERE uid=? ORDER BY stamp DESC,attempt DESC',id)))
  if(path==='study')return send(studyPage(await titles(),await history(),await week(false),await rows('SELECT item,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC',id)))
