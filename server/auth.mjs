@@ -7,7 +7,8 @@ async function encode(password){
  return salt+':'+(await hash(password,salt)).toString('hex')
 }
 async function verify(password,stored){
- const [salt,key]=stored.split(':')
+ const [salt,key]=String(stored||'').split(':')
+ if(!/^[a-f0-9]{32}$/.test(salt)||!/^[a-f0-9]{128}$/.test(key||''))return false
  return timingSafeEqual(await hash(password,salt),Buffer.from(key,'hex'))
 }
 const digest=value=>createHash('sha256').update(value).digest('hex')
@@ -42,20 +43,21 @@ export async function identity(db,req){
  if(!req.headers.get('cookie'))return null
  return (await db.query('SELECT i.uid AS "userId",i.email FROM sessions s JOIN identities i ON i.uid=s.uid WHERE s.digest=$1 AND s.expires>extract(epoch from now())',[getToken(req)])).rows[0]
 }
-const redirect=(to,session)=>new Response(null,{status:303,headers:{Location:to,'Set-Cookie':session}})
+const redirect=(to,session)=>new Response(null,{status:303,headers:{Location:to,'Set-Cookie':session,'Cache-Control':'no-store','X-Robots-Tag':'noindex'}})
 const forms=(kind,message='',status=200)=>{
  const signup=kind==='register',logout=kind==='logout'
  const title=logout?'تسجيل الخروج':signup?'إنشاء حساب':'تسجيل الدخول'
- return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
+ return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
  <p role="alert">${message}</p>
  ${logout?'':`<label>البريد الإلكتروني<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>كلمة المرور · 12 حرفًا على الأقل<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
- <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a></form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8'}})
+ <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a></form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
 }
 let active=0
 const attempts=new Map()
 export async function auth(db,req,kind){
  if(req.method==='GET')return forms(kind)
  if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return new Response('',{status:405})
+ if(req.headers.get('origin')!==new URL(req.url).origin)return new Response('',{status:403,headers:{'Cache-Control':'no-store'}})
  if(kind==='logout'){
  await db.query('DELETE FROM sessions WHERE digest=$1',[getToken(req)])
  return redirect('/',setCookie('',0))
