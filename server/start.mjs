@@ -12,7 +12,7 @@ async function boot(){
  for(let n=0;n<6;n++){
  try{pool=await openDatabase(env.DATABASE_URL,env.DB_BOOTSTRAP_URL);break}
  catch(e){
- if(!['ECONNREFUSED','EAI_AGAIN','57P03','ETIMEDOUT','08006'].includes(e.code)||n===5)throw e
+ if(!['ECONNREFUSED','ENOTFOUND','EAI_AGAIN','57P03','ETIMEDOUT','08006'].includes(e.code)||n===5)throw e
  await new Promise(r=>setTimeout(r,2500))
  }
  }
