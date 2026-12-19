@@ -154,9 +154,10 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(req.headers.get('origin')!==url.origin||req.headers.get('content-type')!=='application/json')fail('طلب غير مسموح',403)
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
- if(!body||typeof body!=='object')fail('بيانات غير صالحة')
+ if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
  }
- if(path==='account'||path==='admin'&&admin)return send(page)
+ if(path==='admin'&&!admin)fail('للإدارة فقط',403)
+ if(path==='account'||path==='admin')return send(page)
  if(path==='portal.js'||path==='gate.js')return send(assets[path],'text/javascript')
  const log=(action,target,details='')=>q('INSERT INTO journal(stamp,actor,action,target,details) VALUES(?,?,?,?,?)',now,id,action,target,details).run()
  const history=()=>rows('SELECT kind,item,value,stamp FROM activity WHERE uid=? ORDER BY stamp DESC',id)
