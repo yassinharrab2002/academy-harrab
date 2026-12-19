@@ -6,7 +6,8 @@ const base={title:'تعلّم بايثون',subtitle:'من الصفر إلى ا�
 const login='/login'
 const shell=assets['index.html'],logo=shell.match(/<a href="#home".*?<\/a>/)[0].replace('#home','/')
 const orbit=assets['motion.js'].match(/<div class="universe".*?<\/i><\/div>/)[0]
-const top=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css">`
+const responsiveCSS="*,*::before,*::after{box-sizing:border-box}html{scroll-padding-top:5rem}body{margin:0;min-width:0}img,svg,video,canvas{max-width:100%}input,select,textarea,button{max-width:100%;font:inherit}a,button,summary{touch-action:manipulation}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #60a5fa;outline-offset:3px}.wrap{width:min(100% - 2rem,1280px);margin-inline:auto}.bar,.actions{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}.bar nav{display:flex;flex-wrap:wrap;gap:.75rem;min-width:0}.portal{min-width:0;padding-block:clamp(1rem,3vw,3rem)}.portal section{margin-block:clamp(1.5rem,4vw,4rem)}.portal .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:1rem}.portal article{min-width:0;overflow-wrap:anywhere;border-radius:1rem;padding:clamp(1rem,2vw,1.75rem)}.heroCopy{min-width:0}.heroCopy h1{font-size:clamp(2rem,5vw,4.5rem);line-height:1.2;overflow-wrap:anywhere}.heroCopy p{font-size:clamp(1rem,1.5vw,1.2rem);line-height:1.8}.intro>*{min-width:0}.portal pre,pre{max-width:100%;overflow:auto;direction:ltr}.portal table{display:block;max-width:100%;overflow-x:auto}.portal input:not([type=checkbox]):not([type=radio]),.portal select,.portal textarea{min-height:44px}.btn,.progress,.portal button{min-height:44px}.portal details{overflow-wrap:anywhere}.portal h1,.portal h2,.portal h3{overflow-wrap:anywhere}@media(max-width:768px){.wrap{width:calc(100% - 1.5rem)}.intro{display:flex;flex-direction:column;align-items:stretch}.intro .universe{width:100%;max-height:320px;min-height:180px}.bar nav{order:3;flex-basis:100%;justify-content:center}.heroCopy .actions>a{flex:1 1 180px;text-align:center}.portal .grid{grid-template-columns:minmax(0,1fr)}input,select,textarea{font-size:16px}.portal{padding-inline:0}}@media(max-width:360px){.wrap{width:calc(100% - 1rem)}.bar{gap:.5rem}.heroCopy .actions>a{flex-basis:100%}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}"
+const top=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css">`
 function landing(cfg,plans,logged,url){
  const {title,subtitle,description}=cfg,name=title+' '+subtitle+' | Academy Harrab',href=logged?'/account':login
  return top+`<title>${esc(name)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${url}/">
@@ -34,6 +35,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(!post&&req.method!=='GET'&&req.method!=='HEAD')fail('طريقة غير مقبولة',405)
  const send=(s,type='text/html',status=200)=>new Response(s,{status,headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',...(path&&!['robots.txt','sitemap.xml','hero.svg'].includes(path)?{'X-Robots-Tag':'noindex'}:{})}})
  const json=v=>send(JSON.stringify(v),'application/json')
+ if(path==='responsive.css')return send(responsiveCSS,'text/css')
  if(['style.css','modern.css','portal.css','hero.svg','sky.svg'].includes(path))return send(assets[path],path.endsWith('svg')?'image/svg+xml':'text/css')
  if(path==='robots.txt')return send('User-agent: *\nAllow: /$\nDisallow: /api/\nDisallow: /learn\nDisallow: /account\nDisallow: /admin\nSitemap: '+url.origin+'/sitemap.xml','text/plain')
  if(path==='sitemap.xml')return send(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url.origin}/</loc></url></urlset>`,'application/xml')
@@ -282,7 +284,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(u.until<=now||u.spent>limit)fail('انتهت حصتك اليومية',402)
  return json({remaining:limit-u.spent+u.until-now,seconds:u.until-now})
  }
- if(path==='learn')return send(shell)
+ if(path==='learn')return send(shell.replace('</head>','<link rel="stylesheet" href="/responsive.css"></head>'))
  const meter=await used()
  if(!admin&&(!meter||meter.until<=now||meter.spent>limit))fail('ابدأ جلسة الدراسة من حسابك',402)
  if(path==='api/exam'){
