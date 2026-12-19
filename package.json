@@ -4,7 +4,9 @@
   },
   "scripts": {
     "start": "node server/start.mjs",
-    "test": "node tests/test-academy.mjs"
+    "test": "node tests/test-academy.mjs",
+    "check": "node --check server/service.mjs && node --check server/auth.mjs && node --check server/database.mjs && node --check server/start.mjs && node --check tests/test-academy.mjs",
+    "verify": "npm run check && npm test"
   },
   "engines": {
     "node": ">=24"
