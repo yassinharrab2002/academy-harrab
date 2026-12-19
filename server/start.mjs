@@ -1,0 +1,73 @@
+import http from 'node:http'
+import {auth,identity,setupOwner} from './auth.mjs'
+import {openDatabase,adapter} from './database.mjs'
+import {serve} from './service.mjs'
+const env=process.env
+const origin=new URL(env.PUBLIC_URL).origin
+if(!origin.startsWith('https://')||![origin,origin+'/'].includes(env.PUBLIC_URL))throw Error('Set PUBLIC_URL=https://your-domain without a path')
+const port=Number(env.PORT||3000)
+if(!env.ADMIN_EMAIL||!env.ADMIN_PASSWORD||!env.DATABASE_URL)throw Error('Missing required deployment settings')
+async function boot(){
+ let pool
+ for(let n=0;n<6;n++){
+ try{pool=await openDatabase(env.DATABASE_URL,env.DB_BOOTSTRAP_URL);break}
+ catch(e){
+ if(!['ECONNREFUSED','EAI_AGAIN','57P03','ETIMEDOUT','08006'].includes(e.code)||n===5)throw e
+ await new Promise(r=>setTimeout(r,2500))
+ }
+ }
+ await setupOwner(pool,env.ADMIN_EMAIL,env.ADMIN_PASSWORD)
+ delete env.DB_BOOTSTRAP_URL;delete env.ADMIN_PASSWORD;delete env.COURSE_KEY;delete env.DATABASE_URL
+ const db=adapter(pool)
+ async function route(input){
+ if(!['GET','POST','HEAD'].includes(input.method))return new Response('',{status:405})
+ if(!input.url.startsWith('/')||input.url.startsWith('//'))return new Response('',{status:400})
+ const url=new URL(input.url,origin)
+ if(url.origin!==origin)return new Response('',{status:400})
+ if(url.pathname==='/healthz'){
+ await pool.query('SELECT 1 FROM academy.schema_history LIMIT 1')
+ return Response.json({ok:true})
+ }
+ let body
+ if(input.method==='POST'){
+ if(input.headers.origin!==origin)return new Response('Forbidden',{status:403})
+ const chunks=[];let size=0
+ for await(const chunk of input){
+ size+=chunk.length
+ if(size>210000)return new Response('Too large',{status:413})
+ chunks.push(chunk)
+ }
+ body=Buffer.concat(chunks)
+ }
+ const headers=new Headers()
+ for(const name of ['origin','cookie','content-type'])if(input.headers[name])headers.set(name,input.headers[name])
+ const req=new Request(url,{headers,method:input.method,body})
+ const kind=url.pathname.slice(1)
+ if(['login','logout','register'].includes(kind))return auth(pool,req,kind)
+ return serve(req,db,await identity(pool,req))
+ }
+ const server=http.createServer(async (input,res)=>{
+ try{
+ const r=await route(input)
+ const headers=Object.fromEntries(r.headers)
+ headers['cache-control']='private, no-store'
+ headers['x-content-type-options']='nosniff'
+ headers['referrer-policy']='same-origin'
+ headers['x-frame-options']='DENY'
+ headers['content-security-policy']=input.url.split('?')[0]==='/worker.js'?
+ "default-src 'none'; script-src https://cdn.jsdelivr.net 'unsafe-eval' 'wasm-unsafe-eval'; connect-src https://cdn.jsdelivr.net":
+ "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
+ if(input.url!=='/'&&!['/robots.txt','/sitemap.xml','/hero.svg'].includes(input.url))headers['x-robots-tag']='noindex'
+ const bytes=Buffer.from(await r.arrayBuffer())
+ res.writeHead(r.status,headers);res.end(input.method==='HEAD'?undefined:bytes)
+ }catch(e){console.error('Request failed:',e.code||e.name);res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}
+ })
+ server.requestTimeout=30000
+ server.listen(port,env.BIND_ADDRESS||'0.0.0.0',()=>console.log('academy ready on port',port))
+ function stop(){server.close(async()=>{await pool.end();process.exit(0)});setTimeout(()=>process.exit(1),15000).unref()}
+ process.once('SIGTERM',stop);process.once('SIGINT',stop)
+}
+boot().catch(e=>{
+ console.error('Startup failed:',e.code||e.name,e.code==='42501'?'Check database creation rights or create the database in DockPanel first.':e.code?'Check credentials, server, or migration logs.':e.message.replace(/postgres(?:ql)?:\/\/\S+/gi,'[database]'))
+ process.exit(1)
+})

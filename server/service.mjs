@@ -1,0 +1,334 @@
+import payload from './content.mjs'
+const {assets,course:C}=payload
+const source=Object.fromEntries(C.parts.flat().map(l=>[l.id,l]))
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const base={title:'تعلّم بايثون',subtitle:'من الصفر إلى الاحتراف',description:'تعلّم البرمجة بالعربية من أول حرف إلى بناء تطبيقات الويب والخوادم. اكتب بايثون في المتصفح، وتتبع القيم خطوة بخطوة واختبر حلولك.',minutes:15,open:true}
+const login='/login'
+const shell=assets['index.html'],logo=shell.match(/<a href="#home".*?<\/a>/)[0].replace('#home','/')
+const orbit=assets['motion.js'].match(/<div class="universe".*?<\/i><\/div>/)[0]
+const top=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css">`
+function landing(cfg,plans,logged,url){
+ const {title,subtitle,description}=cfg,name=title+' '+subtitle+' | Academy Harrab',href=logged?'/account':login
+ return top+`<title>${esc(name)}</title><meta name="description" content="${esc(description)}"><link rel="canonical" href="${url}/">
+ <meta property="og:type" content="website"><meta property="og:title" content="${esc(name)}"><meta property="og:description" content="${esc(description)}"><meta property="og:url" content="${url}/"><meta property="og:image" content="${url}/hero.svg">
+ <script type="application/ld+json">${JSON.stringify({'@context':'https://schema.org','@type':'Course',name,description,inLanguage:'ar',provider:{'@type':'Organization',name:'Academy Harrab',url}}).replaceAll('<','\\u003c')}</script></head><body>
+ <header><div class="wrap bar">${logo}<nav><a href="#features">تجربة التعلّم</a><a href="#plans">الخطط</a><a href="#faq">أسئلة شائعة</a></nav><a class="progress" target="_top" href="${href}">${logged?'حسابي':'تسجيل الدخول'}</a></div></header>
+ <main><section class="hero"><div class="wrap intro"><div class="heroCopy"><div class="tag">✧ &nbsp; أكاديمية بايثون التفاعلية</div>
+ <h1>${esc(title)}<br><span>${esc(subtitle)}</span></h1><p>${esc(description)}</p>
+ <div class="actions"><a class="btn primary" target="_top" href="${href}">${logged?'دخول الأكاديمية':'الدخول أو إنشاء حساب'} ←</a><a class="btn labbtn" href="#plans">عرض الخطط</a></div>
+ <div class="heroStats">12 مسارًا &nbsp; · &nbsp; تمارين مصحّحة &nbsp; · &nbsp; مشاريع عملية</div></div>${orbit}</div>
+ <button class="pauseSky" aria-label="إيقاف الحركة" onclick="this.textContent=this.closest('section').classList.toggle('frozen')?'▶':'Ⅱ'">Ⅱ</button></section>
+ <div class="wrap portal"><section id="features"><h2>كيف تتعلّم في الأكاديمية؟</h2><div class="grid">
+ ${[['اقرأ الكود','افهم وظيفة كل رمز واكتشف كيف يغيّر ترتيب التعليمات النتيجة.'],['جرّب بنفسك','اكتب الحل في المختبر وتتبّع تغيّر القيم مع كل خطوة في الأمثلة.'],['ابنِ مشروعًا','طبّق ما تعلّمته في تطبيقات الويب وتحليل البيانات والأمن الدفاعي.']].map(([h,p],i)=>`<article><b>0${i+1}</b><h3>${h}</h3><p>${p}</p></article>`).join('')}</div></section>
+ <section id="plans"><h2>خطط التعلّم</h2><div class="grid"><article><b>البداية</b><h3>الحساب المجاني</h3><p>${cfg.minutes} دقيقة يوميًا بعد الدخول</p><a target="_top" href="${href}" class="btn primary">افتح حسابي</a></article>
+ ${plans.filter(p=>p.active).map(p=>`<article><b>${esc(p.name)}</b><h3>${esc(p.price)} ${p.currency} / ${p.days} يوم</h3><p>${p.minutes} دقيقة يوميًا · ${esc(p.description)}</p><a class="btn" target="_top" href="${href}">طلب من حسابي</a></article>`).join('')}</div></section>
+ <section id="faq"><h2>أسئلة شائعة</h2><details><summary>هل أحتاج خبرة سابقة؟</summary>ابدأ بالمسار الأول حتى لو لم تكتب أي كود من قبل.</details><details><summary>كيف يُحسب وقت الدراسة؟</summary>يحتسب وقت مساحة الدراسة المفتوحة بفترات من 15 ثانية. ارجع إلى حسابك لإيقاف الاستهلاك. تتجدد حصتك عند منتصف الليل بتوقيت المغرب.</details><details><summary>كيف أشترك؟</summary>سجّل الدخول واختر خطة متاحة. يراجع المالك طلبك ويفعّلها يدويًا. لا يُخصم أي مبلغ من الموقع.</details></section></div></main><footer>Academy Harrab · تعلّم بايثون بالعربية</footer></body></html>`
+}
+const page=top+`<title>حسابي | Academy Harrab</title></head><body><header><div class="wrap bar">${logo}<a class="progress" href="/logout" target="_top">خروج</a></div></header><main class="wrap portal"><p>جارٍ تحميل الحساب…</p></main><script src="/portal.js"></script></body></html>`
+const number=(n,max=1440)=>Number.isInteger(n)&&n>=0&&n<=max
+const str=(s,n=8000)=>typeof s==='string'&&s.length<=n
+const fail=(message,status=400)=>{throw Response.json({message},{status,headers:{'Cache-Control':'no-store'}})}
+export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
+ try{
+ const url=new URL(req.url),path=url.pathname.slice(1),key=url.searchParams.get('id'),post=req.method==='POST'
+ if(!post&&req.method!=='GET'&&req.method!=='HEAD')fail('طريقة غير مقبولة',405)
+ const send=(s,type='text/html',status=200)=>new Response(s,{status,headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',...(path&&!['robots.txt','sitemap.xml','hero.svg'].includes(path)?{'X-Robots-Tag':'noindex'}:{})}})
+ const json=v=>send(JSON.stringify(v),'application/json')
+ if(['style.css','modern.css','portal.css','hero.svg','sky.svg'].includes(path))return send(assets[path],path.endsWith('svg')?'image/svg+xml':'text/css')
+ if(path==='robots.txt')return send('User-agent: *\nAllow: /$\nDisallow: /api/\nDisallow: /learn\nDisallow: /account\nDisallow: /admin\nSitemap: '+url.origin+'/sitemap.xml','text/plain')
+ if(path==='sitemap.xml')return send(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url.origin}/</loc></url></urlset>`,'application/xml')
+ const q=(sql,...args)=>args.length?db.prepare(sql).bind(...args):db.prepare(sql),rows=async(...args)=>(await q(...args).all()).results
+ const list=async kind=>(await rows('SELECT id,data FROM records WHERE kind=?',kind)).map(r=>({...JSON.parse(r.data),id:r.id}))
+ const put=(kind,id,v)=>q('INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=EXCLUDED.data',kind,id,JSON.stringify(v)).run()
+ const cfg={...base,...(await list('settings'))[0]},plans=await list('plan')
+ if(!path)return send(landing(cfg,plans,!!identity,url.origin))
+ if(!identity)return ['learn','account','admin'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ const {userId:id,email}=identity
+ const admin=(await list('owner'))[0]?.uid===id
+ let user=await q('SELECT * FROM users WHERE id=?',id).first()
+ if(!user){
+ if(!cfg.open&&!admin)fail('التسجيل متوقف مؤقتًا',403)
+ await q('INSERT INTO users(id,email,joined) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING',id,email,now).run()
+ user=await q('SELECT * FROM users WHERE id=?',id).first()
+ }
+ if(user.blocked&&!admin)fail('الحساب موقوف من الإدارة',403)
+ const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Africa/Casablanca'}).format(now*1000)
+ const plan=plans.find(p=>p.id===user.plan&&p.active&&user.expires>now)
+ const limit=((plan?.minutes??cfg.minutes)+user.bonus)*60
+ const used=()=>q('SELECT * FROM usage WHERE uid=? AND day=?',id,day).first()
+ let body={}
+ if(post){
+ if(req.headers.get('origin')!==url.origin||req.headers.get('content-type')!=='application/json')fail('طلب غير مسموح',403)
+ const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
+ try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
+ if(!body||typeof body!=='object')fail('بيانات غير صالحة')
+ }
+ if(path==='account'||path==='admin'&&admin)return send(page)
+ if(path==='portal.js'||path==='gate.js')return send(assets[path],'text/javascript')
+ const log=(action,target,details='')=>q('INSERT INTO journal(stamp,actor,action,target,details) VALUES(?,?,?,?,?)',now,id,action,target,details).run()
+ const history=()=>rows('SELECT kind,item,value,stamp FROM activity WHERE uid=? ORDER BY stamp DESC',id)
+ const week=async total=>{
+ const dates=Array.from({length:7},(_,i)=>new Date(Date.parse(day+'T12:00:00Z')-(6-i)*86400000).toISOString().slice(0,10))
+ const data=await rows('SELECT day,sum(spent) seconds FROM usage WHERE day BETWEEN ? AND ? '+(total?'':'AND uid=? ')+'GROUP BY day',dates[0],day,...(total?[]:[id]))
+ return dates.map(day=>data.find(x=>x.day===day)||{day,seconds:0})
+ }
+ const titles=async()=>{
+ const names=new Map(Object.values(source).map(l=>[l.id,l.title]))
+ for(const l of await rows("SELECT id,(data::jsonb->>'title') title,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson'"))if(l.hidden)names.delete(l.id);else names.set(l.id,l.title)
+ return names
+ }
+ if(path==='api/help'||path==='api/admin/help'){
+ const staff=path==='api/admin/help'
+ if(staff&&!admin)fail('للإدارة فقط',403)
+ const scope=staff?'':' AND t.uid=?',args=staff?[]:[id]
+ if(!post&&!key){
+ const list=await rows(`SELECT t.id,t.subject,t.lesson,t.revision,t.updated,t.status,${staff?'u.email':'NULL'} email FROM threads t JOIN users u ON u.id=t.uid WHERE 1=1${scope} ORDER BY t.status='closed', t.updated DESC`,...args)
+ return json(list)
+ }
+ if(post&&!key){
+ const {subject,lesson='',text}=body
+ if(staff||!str(subject,120)||!subject.trim()||!str(text,1800)||!text.trim()||!str(lesson,90)||lesson&&!(await titles()).has(lesson))fail('اكتب عنوانًا وسؤالًا واضحًا')
+ const ticket=crypto.randomUUID()
+ const r=await q("INSERT INTO threads SELECT ?,?,?,?,'open',?,1,? WHERE (SELECT count(*) FROM threads WHERE uid=? AND status!='closed')<10 RETURNING id",ticket,id,subject.trim(),lesson,JSON.stringify([{staff:false,text:text.trim(),at:now}]),now,id).first()
+ if(!r)fail('لديك عشرة طلبات مفتوحة. أغلق طلبًا منتهيًا أولًا')
+ return json(r)
+ }
+ const t=await q('SELECT t.* FROM threads t WHERE t.id=?'+scope,key,...args).first()
+ if(!t)fail('الطلب غير موجود',404)
+ t.messages=JSON.parse(t.messages)
+ if(!post)return json(t)
+ const {revision,action,text}=body
+ if(revision!==t.revision)fail('تغيّرت المحادثة. أعد فتحها لقراءة آخر رد',409)
+ let status=t.status
+ if(action==='close'&&status!=='closed')status='closed'
+ else if(action==='reopen'&&status==='closed'&&staff)status='open'
+ else if(action==='reply'&&status!=='closed'&&str(text,1800)&&text.trim()&&t.messages.length<60){
+ status=staff?'answered':'open'
+ t.messages.push({staff,text:text.trim(),at:now})
+ }else fail('راجع الرسالة وحالة الطلب. الحد الأقصى 60 رسالة')
+ const updated=await q('UPDATE threads SET status=?,messages=?,revision=revision+1,updated=? WHERE id=? AND revision=? RETURNING id',status,JSON.stringify(t.messages),now,key,revision).first()
+ if(!updated)fail('تغيّرت المحادثة. افتحها من جديد',409)
+ if(staff)await log('support',t.uid,t.subject)
+ return json(updated)
+ }
+ if(path==='api/drafts'){
+ if(!key&&!post){
+ const names=await titles()
+ return json((await rows("SELECT item,updated,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC",id)).map(d=>({...d,title:names.get(d.item)||(d.item==='lab'?'المختبر':d.item.startsWith('debug')?'ورشة التصحيح '+(Number(d.item.slice(5))+1):/^p\d+$/.test(d.item)?'مشروع الوحدة '+(Number(d.item.slice(1))+1):'درس غير متاح')})))
+ }
+ if(!str(key,90)||!key)fail('معرف غير صالح')
+ const draft=await q('SELECT versions FROM drafts WHERE uid=? AND item=?',id,key).first()
+ const versions=JSON.parse(draft?.versions||'[]')
+ if(!post)return json(versions)
+ if(body.action==='delete'){
+ await q('DELETE FROM drafts WHERE uid=? AND item=?',id,key).run()
+ return json(true)
+ }
+ if(!admin){const u=await used();if(!u||u.until<=now||u.spent>limit)fail('ابدأ جلسة الدراسة أولًا',402)}
+ if(key!=='lab'&&!/^debug(?:[0-9]|1[0-9]|2[0-3])$/.test(key)&&!(/^p\d{1,2}$/.test(key)&&C.projects[key.slice(1)])&&!(await titles()).has(key))fail('المحتوى غير متاح')
+ if(!str(body.code,12000)||!body.code.trim())fail('اكتب كودًا من حرف إلى 12000 حرف')
+ if(versions[0]?.code===body.code)return json(versions)
+ const next=[{code:body.code,at:now},...versions].slice(0,3)
+ const saved=await q('INSERT INTO drafts VALUES(?,?,?,?) ON CONFLICT(uid,item) DO UPDATE SET versions=excluded.versions,updated=excluded.updated WHERE drafts.versions=? RETURNING item',id,key,JSON.stringify(next),now,draft?.versions||'[]').first()
+ if(!saved)fail('تغيّرت المسوّدة من جهاز آخر، حاول مجددًا',409)
+ return json(next)
+ }
+ if(path==='api/activity'&&post){
+ const {kind,item,value}=body
+ if(!str(item,90)||!str(value,2500))fail('راجع البيانات')
+ if(kind==='goal'){
+ if(item!=='weekly'||!number(+value,10080)||+value<1)fail('اختر من دقيقة إلى 10080 دقيقة')
+ }else if(kind==='passed'){
+ if(!/^\d{1,2}$/.test(item)||!C.projects[item]||value!=='1')fail('مشروع غير صالح')
+ }else{
+ if(!['stars','practice','done','note','last'].includes(kind)||!(await titles()).has(kind==='last'?value:item))fail('الدرس غير متاح')
+ if(kind==='last'&&item!=='current'||['practice','done'].includes(kind)&&value!=='1'||kind==='stars'&&!['1',''].includes(value))fail('قيمة غير صالحة')
+ }
+ if(value)await q('INSERT INTO activity VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,item) DO UPDATE SET value=excluded.value,stamp=excluded.stamp',id,kind,item,value,now).run()
+ else await q('DELETE FROM activity WHERE uid=? AND kind=? AND item=?',id,kind,item).run()
+ return json(true)
+ }
+ if(path==='api/profile'){
+ const names=await titles(),activity=(await history()).filter(r=>['goal','passed'].includes(r.kind)||names.has(r.kind==='last'?r.value:r.item))
+ const titleMap=Object.fromEntries(activity.map(r=>r.kind==='last'?r.value:r.item).filter(k=>names.has(k)).map(k=>[k,names.get(k)]))
+ const messages=await rows("SELECT stamp,action,details FROM journal WHERE target=? AND action IN ('accepted','declined','message') ORDER BY seq DESC LIMIT 8",id)
+ return json({activity,titleMap,count:names.size,week:await week(false),announcement:(await list('announcement'))[0],messages})
+ }
+ if(path==='api/admin/stats'&&!post){
+ if(!admin)fail('للإدارة فقط',403)
+ return json({week:await week(true),announcement:(await list('announcement'))[0],events:await rows('SELECT j.*,u.email FROM journal j LEFT JOIN users u ON j.target=u.id ORDER BY seq DESC LIMIT 60'),progress:await rows("SELECT uid,kind,count(*) n,max(stamp) stamp FROM activity WHERE kind IN ('done','practice','passed','last') GROUP BY uid,kind")})
+ }
+ if(path==='api/admin/decision'&&post){
+ if(!admin)fail('للإدارة فقط',403)
+ const {uid,request,accept}=body
+ if(!str(uid,256)||!str(request,100)||!request||uid===id||typeof accept!=='boolean')fail('طلب غير صالح')
+ const p=plans.find(p=>p.id===request)
+ if(accept&&!p?.active)fail('الخطة غير متاحة')
+ const updated=await q(accept?"UPDATE users SET expires=CASE WHEN plan=? AND expires>? THEN expires+? ELSE ? END,plan=?,request='' WHERE id=? AND request=? AND blocked=0 RETURNING id":"UPDATE users SET request='' WHERE id=? AND request=? RETURNING id",...(accept?[request,now,p.days*86400,now+p.days*86400,request]:[]),uid,request).first()
+ if(!updated)fail('تغيّر الطلب أو الحساب موقوف، حدّث الصفحة',409)
+ await log(accept?'accepted':'declined',uid,p?.name||request)
+ return json(true)
+ }
+ if(path==='api/me')return json({id,email,admin,plans:plans.filter(p=>p.active),plan,expires:user.expires,request:user.request,limit,spent:(await used())?.spent||0,day,now})
+ if(path==='api/request'&&post){
+ if(body.plan&&!plans.some(p=>p.id===body.plan&&p.active))fail('الخطة غير متاحة')
+ await q('UPDATE users SET request=? WHERE id=?',body.plan||'',id).run();return json(true)
+ }
+ const item=async(kind,k)=>JSON.parse((await q('SELECT data FROM records WHERE kind=? AND id=?',kind,k).first())?.data||'{}')
+ const directory=async(safe=false)=>{
+ const units=C.units.map(x=>[...x]),tracks=C.tracks.map(x=>[...x])
+ for(const {id,fields} of await list('unit'))units[id].splice(0,4,...(safe?fields.map(esc):fields))
+ for(const {id,fields} of await list('track'))tracks[id].splice(0,3,...(safe?fields.map(esc):fields))
+ return {units,tracks}
+ }
+ const readLesson=async k=>{
+ const edit=await item('lesson',k),l={...source[k],...edit,id:k}
+ if(!Object.hasOwn(source,k)&&!edit.title)fail('غير موجود',404);if(!l.title)fail('غير موجود',404)
+ if(source[k]?.src!==l.src||source[k]?.out!==l.out){delete l.trace;delete l.variants}
+ if(l.tests!==source[k]?.tests)delete l.cases
+ if(l.q!==source[k]?.q)l.customQuestion=true
+ return l
+ }
+ const defaults={enabled:true,threshold:70,tries:0}
+ const policy=async unit=>({...defaults,...await item('exam',String(unit))})
+ if(path==='api/admin/grades'){
+ if(!admin)fail('للإدارة فقط',403)
+ if(post){
+ const {unit,threshold,tries,enabled}=body
+ if(!number(unit,61)||!number(threshold,100)||!threshold||!number(tries,100)||typeof enabled!=='boolean')fail('راجع إعدادات الاختبار')
+ await put('exam',String(unit),{threshold,tries,enabled})
+ await log('exam',String(unit+1),enabled?'نسبة النجاح '+threshold+'%':'إيقاف الاختبار')
+ return json(true)
+ }
+ if(key!==null){
+ if(!/^\d{1,2}$/.test(key)||!C.units[key])fail('وحدة غير صالحة')
+ const unit=+key
+ const scores=await rows('SELECT u.email,a.attempt,a.stamp,a.score,a.threshold FROM attempts a JOIN users u ON a.uid=u.id WHERE a.unit=? ORDER BY a.stamp DESC',unit)
+ const errors=await rows("SELECT (j.value::jsonb->>'id') id,(j.value::jsonb->>'title') title,count(*) n,sum((j.value::jsonb->>'ok')::boolean::int) correct FROM attempts a,jsonb_array_elements(a.detail::jsonb) j WHERE a.unit=? GROUP BY 1,2 ORDER BY 1.0*sum((j.value::jsonb->>'ok')::boolean::int)/count(*)",unit)
+ return json({policy:await policy(unit),scores,errors})
+ }
+ return json(await rows('SELECT unit,count(*) attempts,count(distinct uid) students,round(avg(score),1) average,count(*) FILTER (WHERE score>=threshold) passed FROM attempts GROUP BY unit ORDER BY unit'))
+ }
+ if(path==='api/scores')return json(await rows('SELECT unit,attempt,stamp,score,threshold FROM attempts WHERE uid=? ORDER BY stamp DESC,attempt DESC',id))
+
+ if(path==='admin'||path.startsWith('api/admin')){
+ if(!admin)fail('للإدارة فقط',403)
+ if(path==='api/admin/database'&&!post)return json(await q("SELECT current_database() AS database,current_setting('server_version') AS version,pg_size_pretty(pg_database_size(current_database())) AS size,count(*) AS migrations FROM schema_history").first())
+ if(path==='api/admin'&&!post){
+ const edits=await rows("SELECT id,(data::jsonb->>'title') title,(data::jsonb->>'unit')::int unit,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson'")
+ return json({cfg,plans,...await directory(),lessons:C.parts.map(p=>p.map(l=>({id:l.id,title:l.title}))),edits,users:await rows('SELECT u.*,coalesce(t.spent,0) spent FROM users u LEFT JOIN usage t ON t.uid=u.id AND t.day=? ORDER BY u.joined DESC',day)})
+ }
+ const kind=path.split('/')[2]
+ if(!post){
+ if(kind==='lesson')return json(await readLesson(key))
+ if(kind==='project'&&C.projects[key])return json({...C.projects[key],...await item(kind,key)})
+ fail('مسار غير موجود',404)
+ }
+ const b=body,k=b.id||crypto.randomUUID()
+ if(!str(k,256))fail('معرف غير صالح');if(kind!=='user'&&(!str(k,90)||!/^[\w-]+$/.test(k)))fail('معرّف غير صالح')
+ if(kind==='announcement'){
+ if(!str(b.text,700))fail('النص طويل')
+ await put(kind,'main',{text:b.text.trim(),stamp:now})
+ }else if(kind==='message'){
+ if(!str(b.uid,256)||!str(b.text,700)||!b.text.trim()||!await q('SELECT id FROM users WHERE id=?',b.uid).first())fail('راجع الرسالة')
+ await log('message',b.uid,b.text.trim())
+ return json(true)
+ }else if(kind==='settings'){
+ if(!number(b.minutes)||!str(b.title,65)||!b.title.trim()||!str(b.subtitle,100)||!str(b.description,300))fail('راجع الحقول والدقائق')
+ await put(kind,'main',{title:b.title,subtitle:b.subtitle,description:b.description,minutes:b.minutes,open:!!b.open})
+ }else if(kind==='track'||kind==='unit'){
+ const count=kind==='unit'?4:3
+ if(!/^\d+$/.test(k)||String(+k)!==k||!number(+k,count===4?61:11)||!Array.isArray(b.fields)||b.fields.length!==count||!b.fields.every(x=>str(x,700)&&x.trim()))fail('راجع حقول الوصف')
+ await put(kind,k,{fields:b.fields})
+ }else if(kind==='plan'){
+ if(!str(b.name,80)||!b.name.trim()||!str(b.description,400)||!['MAD','USD','EUR','SAR'].includes(b.currency)||!number(b.days,3650)||!b.days||!number(b.minutes)||!Number.isFinite(b.price)||b.price<0||b.price>1e7)fail('راجع بيانات الخطة')
+ await put(kind,k,{name:b.name,description:b.description,price:b.price,currency:b.currency,days:b.days,minutes:b.minutes,active:!!b.active})
+ }else if(kind==='user'){
+ if(k===id||!number(b.bonus)||!number(b.days,3650)||b.plan&&!plans.some(p=>p.active&&p.id===b.plan)||b.plan&&!b.days)fail('راجع الصلاحية ومدة الخطة')
+ const old=await q('SELECT * FROM users WHERE id=?',k).first()
+ if(!old)fail('مستخدم غير موجود')
+ const expires=b.plan?(b.plan===old.plan&&b.days===Math.ceil((old.expires-now)/86400)?old.expires:now+b.days*86400):0
+ await q('UPDATE users SET blocked=?,plan=?,expires=?,bonus=?,request=? WHERE id=?',+!!b.blocked,b.plan||'',expires,b.bonus,b.clear?'':old.request,k).run()
+ if(b.reset)await q('DELETE FROM usage WHERE uid=? AND day=?',k,day).run()
+ }else if(kind==='lesson'||kind==='project'){
+ if(!number(b.unit,61))fail('اختر الوحدة')
+ const v={unit:b.unit,hidden:!!b.hidden}
+ if(kind==='lesson'){
+ if(source[k]&&!C.parts[b.unit].some(l=>l.id===k))fail('وحدة غير صحيحة')
+ for(const field of ['title','info','depth','tip','src','out','task','solution','q','answer','why','starter','target','tests']){
+ if(!str(b[field]))fail('راجع طول النصوص')
+ v[field]=b[field]
+ }
+ if(!v.title.trim()||!v.info.trim()||!Array.isArray(b.opts)||b.opts.length!==3||new Set(b.opts).size!==3||!b.opts.every(o=>str(o,1000)&&o.trim())||!b.opts.includes(v.answer))fail('يلزم عنوان وشرح وثلاثة اختيارات مختلفة تشمل الجواب الصحيح')
+ v.opts=b.opts;v.symbols=source[k]?.symbols||[]
+ }else{
+ if(String(b.unit)!==k)fail('وحدة غير صحيحة')
+ for(const field of ['desc','starter','solution','tests']){if(!str(b[field]))fail('راجع طول النصوص');v[field]=b[field]}
+ }
+ await put(kind,k,v)
+ }else if(kind==='restore'){
+ if(!['lesson','project'].includes(b.kind))fail('نوع غير صالح')
+ await q('DELETE FROM records WHERE kind=? AND id=?',b.kind,k).run()
+ }else fail('عملية غير متاحة')
+ await log(kind,kind==='settings'||kind==='announcement'?'main':k,kind==='user'?[b.blocked?'تعليق':'نشط',b.reset?'تصفير الدقائق':'',b.plan?plans.find(p=>p.id===b.plan)?.name:'مجاني'].filter(Boolean).join(' · '):String(b.name||b.title||b.fields?.[0]||'').slice(0,120))
+ return json(true)
+ }
+ if(path==='api/time'&&post){
+ if(admin)return json({admin:true})
+ if(!limit)fail('لا تتوفر دقائق اليوم',402)
+ const u=await q(`INSERT INTO usage(uid,day,spent,until) VALUES(?,?,15,?)
+ ON CONFLICT(uid,day) DO UPDATE SET spent=usage.spent+15,until=excluded.until
+ WHERE usage.until<=? AND usage.spent+15<=? RETURNING *`,id,day,now+15,now,limit).first()||await used()
+ if(u.until<=now||u.spent>limit)fail('انتهت حصتك اليومية',402)
+ return json({remaining:limit-u.spent+u.until-now,seconds:u.until-now})
+ }
+ if(path==='learn')return send(shell)
+ const meter=await used()
+ if(!admin&&(!meter||meter.until<=now||meter.spent>limit))fail('ابدأ جلسة الدراسة من حسابك',402)
+ if(path==='api/exam'){
+ if(!/^\d{1,2}$/.test(key)||!C.units[key])fail('وحدة غير صالحة')
+ const unit=+key,settings=await policy(unit)
+ if(!settings.enabled)fail('الاختبار متوقف حاليًا',403)
+ const prior=await q('SELECT max(attempt) n FROM attempts WHERE uid=? AND unit=?',id,unit).first()
+ const attempt=(prior.n||0)+1
+ if(settings.tries&&attempt>settings.tries)fail('استُنفدت المحاولات المسموحة لهذه الوحدة',409)
+ const bank=new Map(C.parts[unit].map(l=>[l.id,l]))
+ for(const r of await rows("SELECT id,data FROM records WHERE kind='lesson' AND (data::jsonb->>'unit')::int=?",unit)){
+ const edit=JSON.parse(r.data)
+ if(edit.hidden)bank.delete(r.id)
+ else bank.set(r.id,{...source[r.id],...edit})
+ }
+ const questions=[...bank.values()].filter(l=>l.q&&l.opts?.length===3&&l.opts.includes(l.answer))
+ if(!questions.length)fail('لا توجد أسئلة متاحة في الوحدة')
+ const version=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([unit,attempt,settings,questions]))))).join('.')
+ const visible=questions.map(({id,title,src,q,opts})=>({id,title,src,q,opts:[...opts].sort()}))
+ if(!post)return json({questions:visible,attempt,version,settings})
+ const {answers}=body
+ if(body.version!==version)fail('تغيّر الاختبار أو تم تسليم محاولة أخرى. افتح الاختبار مجددًا',409)
+ if(!Array.isArray(answers)||answers.length!==questions.length||answers.some(n=>!number(n,2)))fail('أجب عن كل الأسئلة')
+ const detail=questions.map((l,i)=>({id:l.id,title:l.title,ok:visible[i].opts[answers[i]]===l.answer}))
+ const score=Math.round(100*detail.filter(x=>x.ok).length/detail.length)
+ const result=await q('INSERT INTO attempts VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING attempt',id,unit,attempt,version,now,score,settings.threshold,JSON.stringify(detail)).first()
+ if(!result)fail('سبق تسجيل هذه المحاولة',409)
+ return json({score,attempt,threshold:settings.threshold,review:detail.map((v,i)=>({...v,why:questions[i].why,answer:questions[i].answer,chosen:visible[i].opts[answers[i]]}))})
+ }
+ if(path==='api/revise'){
+ const latest=await rows("SELECT a.detail FROM attempts a JOIN (SELECT unit,max(attempt) n FROM attempts WHERE uid=? GROUP BY unit) t ON a.unit=t.unit AND t.n=a.attempt WHERE a.uid=? ORDER BY stamp DESC",id,id)
+ const names=await titles()
+ return json(latest.flatMap(r=>JSON.parse(r.detail)).filter(v=>!v.ok&&names.has(v.id)).map(v=>({id:v.id,title:names.get(v.id)})))
+ }
+ if(['repairs.js','tools.js','reference.js','app.js','motion.js','worker.js'].includes(path))return send(assets[path],'text/javascript')
+ if(path==='api/catalog'){
+ const parts=C.parts.map(p=>p.map(({id,title})=>({id,title})))
+ for(const r of await rows("SELECT id,(data::jsonb->>'title') title,(data::jsonb->>'unit')::int unit,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson'")){
+ let p=parts[r.unit],i=p.findIndex(l=>l.id===r.id)
+ if(i>=0)p.splice(i,1)
+ if(!r.hidden)p.splice(i<0?p.length:i,0,{id:r.id,title:r.title})
+ }
+ return json({activity:await history(),...await directory(true),parts,symbols:C.symbols,uid:id,hidden:(await list('project')).filter(p=>p.hidden).map(p=>p.unit)})
+ }
+ if(path==='api/lesson'){const l=await readLesson(key);if(!l.hidden)return json(l)}
+ if(path==='api/project'&&/^\d+$/.test(key)&&C.projects[key]){const p={...C.projects[key],...await item('project',key)};if(!p.hidden)return json(p)}
+ fail('المحتوى غير متاح',404)
+ }catch(e){if(e instanceof Response)return e;console.error('academy error',e.message);return Response.json({message:'تعذر الاتصال بقاعدة البيانات'},{status:500})}
+}
