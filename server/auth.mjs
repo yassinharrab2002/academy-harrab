@@ -1,3 +1,4 @@
+import {localeOf} from './i18n.mjs'
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
@@ -55,6 +56,17 @@ const forms=(kind,message='',status=200)=>{
  ${kind==='login'?'<label>رمز المصادقة الثنائية (إن كانت مفعلة)<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="32"></label>':''}
  <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a>${kind==='login'?'<p><a href="/password/recover">نسيت كلمة المرور؟</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
 }
+const authMessages={"تسجيل الخروج":"Sign out","إنشاء حساب":"Create account","تسجيل الدخول":"Sign in","البريد الإلكتروني":"Email","كلمة المرور · 12 حرفًا على الأقل":"Password · at least 12 characters","رمز المصادقة الثنائية (إن كانت مفعلة)":"Authenticator or recovery code (if enabled)","إلغاء":"Cancel","لدي حساب":"I have an account","حساب جديد":"New account","نسيت كلمة المرور؟":"Forgot password?","راجع البريد وطول كلمة المرور.":"Check your email and password length.","محاولات كثيرة. حاول لاحقًا.":"Too many attempts. Try again later.","التسجيل مغلق مؤقتًا.":"Registration is temporarily closed.","تعذر إنشاء الحساب. جرّب تسجيل الدخول.":"Could not create account. Try signing in.","الحساب موجود":"Account already exists","بيانات الدخول غير صحيحة.":"Invalid sign-in details.","أدخل رمز المصادقة الثنائية الصحيح.":"Enter a valid authenticator or recovery code.","أعد المحاولة برمز جديد.":"Try again with a new code.","الحساب موقوف.":"Account suspended."}
+const formsEnglish=(kind,message='',status=200)=>{
+ message=authMessages[message]||message
+ const signup=kind==='register',logout=kind==='logout'
+ const title=logout?'Sign out':signup?'Create account':'Sign in'
+ return new Response(`<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
+ <p role="alert">${message}</p>
+ ${logout?'':`<label>Email<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>Password · at least 12 characters<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
+ ${kind==='login'?'<label>Authenticator or recovery code (if enabled)<input name="code" inputmode="text" autocomplete="one-time-code" maxlength="32"></label>':''}
+ <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'Cancel':signup?'I have an account':'New account'}</a>${kind==='login'?'<p><a href="/password/recover">Forgot password?</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
+}
 export async function revokeOtherSessions(db,req){
  const user=await identity(db,req)
  if(!user)return new Response('Unauthorized',{status:401})
@@ -93,7 +105,8 @@ export async function changePassword(db,req){
 let active=0
 const attempts=new Map()
 export async function auth(db,req,kind){
- if(req.method==='GET')return forms(kind)
+ const render=localeOf(req)==='en'?formsEnglish:forms
+ if(req.method==='GET')return render(kind)
  if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return new Response('',{status:405})
  if(req.headers.get('origin')!==new URL(req.url).origin)return new Response('',{status:403,headers:{'Cache-Control':'no-store'}})
  if(kind==='logout'){
@@ -102,11 +115,11 @@ export async function auth(db,req,kind){
  }
  const data=new URLSearchParams(await req.text())
  const email=(data.get('email')||'').trim().toLowerCase(),pw=data.get('password')||''
- if(!valid(email,pw))return forms(kind,'راجع البريد وطول كلمة المرور.',400)
+ if(!valid(email,pw))return render(kind,'راجع البريد وطول كلمة المرور.',400)
  const now=Date.now()
  for(const [key,v] of attempts)if(v.until<=now)attempts.delete(key)
  const count=attempts.get(email)||{n:0,until:now+600000}
- if(count.n>=8||active>=3||attempts.size>=2000)return forms(kind,'محاولات كثيرة. حاول لاحقًا.',429)
+ if(count.n>=8||active>=3||attempts.size>=2000)return render(kind,'محاولات كثيرة. حاول لاحقًا.',429)
  attempts.set(email,{n:count.n+1,until:count.until})
  active++
  try{
@@ -114,13 +127,13 @@ export async function auth(db,req,kind){
  let uid
  if(kind==='register'){
  const open=async()=>JSON.parse((await db.query("SELECT data FROM records WHERE kind='settings' AND id='main'")).rows[0]?.data||'{}').open!==false
- if(!await open())return forms(kind,'التسجيل مغلق مؤقتًا.',403)
+ if(!await open())return render(kind,'التسجيل مغلق مؤقتًا.',403)
  const secret=await encode(pw)
- if(row||!await open())return forms(kind,'تعذر إنشاء الحساب. جرّب تسجيل الدخول.',409)
- try{uid=await transaction(db,c=>create(c,email,secret))}catch(err){if(err.code==='23505')return forms(kind,'الحساب موجود',409);throw err}
+ if(row||!await open())return render(kind,'تعذر إنشاء الحساب. جرّب تسجيل الدخول.',409)
+ try{uid=await transaction(db,c=>create(c,email,secret))}catch(err){if(err.code==='23505')return render(kind,'الحساب موجود',409);throw err}
  }else{
  const ok=await verify(pw,row?.secret||'00000000000000000000000000000000:'+'00'.repeat(64))
- if(!ok||!row)return forms(kind,'بيانات الدخول غير صحيحة.',401)
+ if(!ok||!row)return render(kind,'بيانات الدخول غير صحيحة.',401)
  uid=row.uid
  const factor=(await db.query("SELECT data FROM records WHERE kind='totp' AND id=$1",[uid])).rows[0]
  const state=JSON.parse(factor?.data||'{}')
@@ -129,12 +142,12 @@ export async function auth(db,req,kind){
  const step=verifyCode(openSecret(state.secret,uid),supplied,state.last)
  const backup=/^[a-f0-9]{32}$/.test(supplied)?digest(supplied):''
  const backups=Array.isArray(state.backups)?state.backups:[]
- if(step===null&&(!backup||!backups.includes(backup)))return forms(kind,'أدخل رمز المصادقة الثنائية الصحيح.',401)
+ if(step===null&&(!backup||!backups.includes(backup)))return render(kind,'أدخل رمز المصادقة الثنائية الصحيح.',401)
  const consumed=await db.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({...state,last:step===null?state.last:step,backups:step===null?backups.filter(x=>x!==backup):backups}),uid,factor.data])
- if(!consumed.rowCount)return forms(kind,'أعد المحاولة برمز جديد.',401)
+ if(!consumed.rowCount)return render(kind,'أعد المحاولة برمز جديد.',401)
  }
  }
- if((await db.query('SELECT blocked FROM users WHERE id=$1',[uid])).rows[0]?.blocked)return forms(kind,'الحساب موقوف.',403)
+ if((await db.query('SELECT blocked FROM users WHERE id=$1',[uid])).rows[0]?.blocked)return render(kind,'الحساب موقوف.',403)
  attempts.delete(email)
  const token=randomBytes(32).toString('hex')
  await db.query('DELETE FROM sessions WHERE expires<=extract(epoch from now()) OR digest=$1',[getToken(req)])
