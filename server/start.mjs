@@ -2,6 +2,7 @@ import http from 'node:http'
 import {auth,identity,setupOwner,revokeOtherSessions,changePassword,recovery,totpSettings} from './auth.mjs'
 import {openDatabase,adapter} from './database.mjs'
 import {serve} from './service.mjs'
+import {languageResponse} from './i18n.mjs'
 const env=process.env
 const origin=new URL(env.PUBLIC_URL).origin
 if(!origin.startsWith('https://')||![origin,origin+'/'].includes(env.PUBLIC_URL))throw Error('Set PUBLIC_URL=https://your-domain without a path')
@@ -43,6 +44,7 @@ async function boot(){
  for(const name of ['origin','cookie','content-type'])if(input.headers[name])headers.set(name,input.headers[name])
  const req=new Request(url,{headers,method:input.method,body})
  const kind=url.pathname.slice(1)
+ if(kind==='language')return languageResponse(req)
  if(kind==='security/totp')return totpSettings(pool,req)
  if(kind==='password/recover')return recovery(pool,req)
  if(kind==='admin/password-reset')return recovery(pool,req,true)
