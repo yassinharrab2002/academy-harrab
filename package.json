@@ -4,9 +4,10 @@
   },
   "scripts": {
     "start": "node server/start.mjs",
-    "test": "node tests/test-academy.mjs",
-    "check": "node --check server/service.mjs && node --check server/auth.mjs && node --check server/database.mjs && node --check server/start.mjs && node --check tests/test-academy.mjs",
-    "verify": "npm run check && npm test"
+    "test": "npm run test:auth-navigation && node tests/test-academy.mjs",
+    "check": "node --check server/service.mjs && node --check server/auth.mjs && node --check server/database.mjs && node --check server/start.mjs && node --check tests/test-academy.mjs && node --check server/session-navigation.mjs && node --check tests/test-auth-navigation.mjs",
+    "verify": "npm run check && npm test",
+    "test:auth-navigation": "node --test tests/test-auth-navigation.mjs"
   },
   "engines": {
     "node": ">=24"

@@ -1,4 +1,5 @@
 import {localeOf} from './i18n.mjs'
+import {returnDestination,authPath} from './session-navigation.mjs'
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
@@ -40,32 +41,39 @@ export async function setupOwner(db,email,pw){
  })
 }
 const cookie='__Host-academy'
-const getToken=req=>digest((req.headers.get('cookie')||'').split(/;\s*/).find(v=>v.startsWith(cookie+'='))?.slice(cookie.length+1)||'')
+const sessionToken=req=>{
+ const matches=(req.headers.get('cookie')||'').split(/;\s*/).filter(v=>v.startsWith(cookie+'='))
+ const v=matches.length===1?matches[0].slice(cookie.length+1):''
+ return /^[a-f0-9]{64}$/.test(v)?v:null
+}
+const getToken=req=>digest(sessionToken(req)||'')
 const setCookie=(v,age)=>cookie+'='+v+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+age
 export async function identity(db,req){
- if(!req.headers.get('cookie'))return null
- return (await db.query('SELECT i.uid AS "userId",i.email FROM sessions s JOIN identities i ON i.uid=s.uid WHERE s.digest=$1 AND s.expires>extract(epoch from now())',[getToken(req)])).rows[0]
+ const token=sessionToken(req)
+ if(!token)return null
+ return (await db.query('SELECT i.uid AS "userId",i.email FROM sessions s JOIN identities i ON i.uid=s.uid JOIN users u ON u.id=i.uid WHERE s.digest=$1 AND s.expires>extract(epoch from now()) AND u.blocked=0',[digest(token)])).rows[0]||null
 }
-const redirect=(to,session)=>new Response(null,{status:303,headers:{Location:to,'Set-Cookie':session,'Cache-Control':'no-store','X-Robots-Tag':'noindex'}})
-const forms=(kind,message='',status=200)=>{
+const redirect=(to,session)=>new Response(null,{status:303,headers:{Location:to,...(session?{'Set-Cookie':session}:{}),'Cache-Control':'private, no-store','X-Robots-Tag':'noindex'}})
+const attr=s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;')
+const forms=(kind,message='',status=200,destination='/dashboard')=>{
  const signup=kind==='register',logout=kind==='logout'
  const title=logout?'تسجيل الخروج':signup?'إنشاء حساب':'تسجيل الدخول'
- return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
+ return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="${logout?'/logout':attr(authPath(kind,destination,'ar'))}" method="post"><h2>${title}</h2>
  <p role="alert">${message}</p>
  ${logout?'':`<label>البريد الإلكتروني<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>كلمة المرور · 12 حرفًا على الأقل<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
  ${kind==='login'?'<label>رمز المصادقة الثنائية (إن كانت مفعلة)<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="32"></label>':''}
- <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a>${kind==='login'?'<p><a href="/password/recover">نسيت كلمة المرور؟</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
+ <button class="btn primary">${title}</button> <a class="btn" href="${logout?'/account':attr(authPath(signup?'login':'register',destination,'ar'))}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a>${kind==='login'?'<p><a href="/password/recover">نسيت كلمة المرور؟</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
 }
 const authMessages={"تسجيل الخروج":"Sign out","إنشاء حساب":"Create account","تسجيل الدخول":"Sign in","البريد الإلكتروني":"Email","كلمة المرور · 12 حرفًا على الأقل":"Password · at least 12 characters","رمز المصادقة الثنائية (إن كانت مفعلة)":"Authenticator or recovery code (if enabled)","إلغاء":"Cancel","لدي حساب":"I have an account","حساب جديد":"New account","نسيت كلمة المرور؟":"Forgot password?","راجع البريد وطول كلمة المرور.":"Check your email and password length.","محاولات كثيرة. حاول لاحقًا.":"Too many attempts. Try again later.","التسجيل مغلق مؤقتًا.":"Registration is temporarily closed.","تعذر إنشاء الحساب. جرّب تسجيل الدخول.":"Could not create account. Try signing in.","الحساب موجود":"Account already exists","بيانات الدخول غير صحيحة.":"Invalid sign-in details.","أدخل رمز المصادقة الثنائية الصحيح.":"Enter a valid authenticator or recovery code.","أعد المحاولة برمز جديد.":"Try again with a new code.","الحساب موقوف.":"Account suspended."}
-const formsEnglish=(kind,message='',status=200)=>{
+const formsEnglish=(kind,message='',status=200,destination='/dashboard')=>{
  message=authMessages[message]||message
  const signup=kind==='register',logout=kind==='logout'
  const title=logout?'Sign out':signup?'Create account':'Sign in'
- return new Response(`<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
+ return new Response(`<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="${logout?'/logout':attr(authPath(kind,destination,'en'))}" method="post"><h2>${title}</h2>
  <p role="alert">${message}</p>
  ${logout?'':`<label>Email<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>Password · at least 12 characters<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
  ${kind==='login'?'<label>Authenticator or recovery code (if enabled)<input name="code" inputmode="text" autocomplete="one-time-code" maxlength="32"></label>':''}
- <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'Cancel':signup?'I have an account':'New account'}</a>${kind==='login'?'<p><a href="/password/recover">Forgot password?</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
+ <button class="btn primary">${title}</button> <a class="btn" href="${logout?'/account':attr(authPath(signup?'login':'register',destination,'en'))}">${logout?'Cancel':signup?'I have an account':'New account'}</a>${kind==='login'?'<p><a href="/password/recover">Forgot password?</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
 }
 export async function revokeOtherSessions(db,req){
  const user=await identity(db,req)
@@ -105,14 +113,21 @@ export async function changePassword(db,req){
 let active=0
 const attempts=new Map()
 export async function auth(db,req,kind){
- const render=localeOf(req)==='en'?formsEnglish:forms
- if(req.method==='GET')return render(kind)
+ const form=localeOf(req)==='en'?formsEnglish:forms
+ const destination=returnDestination(req)
+ const render=(kind,message='',status=200)=>form(kind,message,status,destination)
+ if(req.method==='GET'||req.method==='HEAD'){
+  if(kind!=='logout'&&await identity(db,req))return redirect(returnDestination(req,true))
+  return render(kind)
+ }
  if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return new Response('',{status:405})
  if(req.headers.get('origin')!==new URL(req.url).origin)return new Response('',{status:403,headers:{'Cache-Control':'no-store'}})
  if(kind==='logout'){
  await db.query('DELETE FROM sessions WHERE digest=$1',[getToken(req)])
  return redirect('/',setCookie('',0))
  }
+ // A valid session is reused; never exchange accounts or rotate it silently.
+ if(await identity(db,req))return redirect(destination)
  const data=new URLSearchParams(await req.text())
  const email=(data.get('email')||'').trim().toLowerCase(),pw=data.get('password')||''
  if(!valid(email,pw))return render(kind,'راجع البريد وطول كلمة المرور.',400)
@@ -152,7 +167,7 @@ export async function auth(db,req,kind){
  const token=randomBytes(32).toString('hex')
  await db.query('DELETE FROM sessions WHERE expires<=extract(epoch from now()) OR digest=$1',[getToken(req)])
  await db.query('INSERT INTO sessions VALUES($1,$2,extract(epoch from now())::int+43200)',[digest(token),uid])
- return redirect('/account',setCookie(token,43200))
+ return redirect(destination,setCookie(token,43200))
  }finally{active--}
 }
 

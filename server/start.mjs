@@ -41,7 +41,7 @@ async function boot(){
  body=Buffer.concat(chunks)
  }
  const headers=new Headers()
- for(const name of ['origin','cookie','content-type'])if(input.headers[name])headers.set(name,input.headers[name])
+ for(const name of ['origin','cookie','content-type','referer'])if(input.headers[name])headers.set(name,input.headers[name])
  const req=new Request(url,{headers,method:input.method,body})
  const kind=url.pathname.slice(1)
  if(kind==='language')return languageResponse(req)

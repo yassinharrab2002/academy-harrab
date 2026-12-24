@@ -1,4 +1,5 @@
 import {localeOf} from './i18n.mjs'
+import {isPrivatePage,loginLocation} from './session-navigation.mjs'
 import {randomBytes} from 'node:crypto'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -43,13 +44,13 @@ const pageEnglish=(admin=false)=>top.replace('<html lang="ar" dir="rtl">','<html
 
 
 function translateNavigation(html){
- return html.replace(/(<a class="btn primary" href="\/(?:learn|login)">)(ابدأ التعلم|تسجيل الدخول)(<\/a>)/g,(_,a,b,c)=>a+(b==='ابدأ التعلم'?'Start learning':'Sign in')+c).replace(/<nav class="academy(?:Navigation|MobileNav)"[^>]*>[\s\S]*?<\/nav>/g,nav=>{
+ return html.replace(/(<a class="btn primary" href="\/(?:learn|login|dashboard)">)(ابدأ التعلم|تسجيل الدخول|لوحة التعلم)(<\/a>)/g,(_,a,b,c)=>a+({'ابدأ التعلم':'Start learning','تسجيل الدخول':'Sign in','لوحة التعلم':'Dashboard'}[b])+c).replace(/<nav class="academy(?:Navigation|MobileNav)"[^>]*>[\s\S]*?<\/nav>/g,nav=>{
  const labels={'الرئيسية':'Home','المسارات':'Courses','لوحة التعلم':'Dashboard','التعلم':'Learning','مركز الدراسة':'Study hub','خارطة التعلم':'Roadmap','المكتبة والمرجع':'Library','مشاريعي':'Projects','التقييم':'Assessment','الاختبارات':'Exams','الإنجازات':'Achievements','الشهادات':'Certificates','حسابي':'My account','الحساب':'Account','الإعدادات':'Settings','الإشعارات':'Notifications','المساعدة':'Help','عن الأكاديمية':'About','الدراسة':'Study','المرجع':'Reference'}
  return nav.replace(/>([^<>]+)</g,(all,label)=>Object.hasOwn(labels,label)?'>'+labels[label]+'<':all).replace('التنقل الرئيسي','Main navigation').replace('اختصارات الهاتف','Mobile navigation')
  })
 }
 const navGroup=(label,links)=>'<details class="academyNavGroup"><summary>'+esc(label)+'</summary><div class="academyNavMenu">'+links.map(([href,title])=>'<a href="'+href+'">'+esc(title)+'</a>').join('')+'</div></details>'
-const nav=(logged)=>`<header class="academyHeader"><div class="wrap bar">${logo}<nav class="academyNavigation" aria-label="التنقل الرئيسي"><a href="/">الرئيسية</a><a href="/courses">المسارات</a>${logged?'<a href="/dashboard">لوحة التعلم</a>'+navGroup('التعلم',[['/study','مركز الدراسة'],['/roadmap','خارطة التعلم'],['/library','المكتبة والمرجع'],['/portfolio','مشاريعي']])+navGroup('التقييم',[['/exams','الاختبارات'],['/achievements','الإنجازات'],['/certificates','الشهادات']])+navGroup('حسابي',[['/account','الحساب'],['/settings','الإعدادات'],['/notifications','الإشعارات'],['/help','المساعدة'],['/about','عن الأكاديمية']]):'<a href="/about">عن الأكاديمية</a>'}</nav><form method="post" action="/language" class="academyLanguage" aria-label="Language"><button class="btn" name="lang" value="ar" lang="ar">العربية</button><button class="btn" name="lang" value="en" lang="en">English</button></form><a class="btn primary" href="${logged?'/learn':'/login'}">${logged?'ابدأ التعلم':'تسجيل الدخول'}</a></div></header>${logged?'<nav class="academyMobileNav" aria-label="اختصارات الهاتف"><a href="/dashboard">لوحة التعلم</a><a href="/study">الدراسة</a><a href="/library">المرجع</a><a href="/exams">الاختبارات</a><a href="/account">حسابي</a></nav>':''}`
+const nav=(logged)=>`<header class="academyHeader"><div class="wrap bar">${logo}<nav class="academyNavigation" aria-label="التنقل الرئيسي"><a href="/">الرئيسية</a><a href="/courses">المسارات</a>${logged?'<a href="/dashboard">لوحة التعلم</a>'+navGroup('التعلم',[['/study','مركز الدراسة'],['/roadmap','خارطة التعلم'],['/library','المكتبة والمرجع'],['/portfolio','مشاريعي']])+navGroup('التقييم',[['/exams','الاختبارات'],['/achievements','الإنجازات'],['/certificates','الشهادات']])+navGroup('حسابي',[['/account','الحساب'],['/settings','الإعدادات'],['/notifications','الإشعارات'],['/help','المساعدة'],['/about','عن الأكاديمية']]):'<a href="/about">عن الأكاديمية</a>'}</nav><form method="post" action="/language" class="academyLanguage" aria-label="Language"><button class="btn" name="lang" value="ar" lang="ar">العربية</button><button class="btn" name="lang" value="en" lang="en">English</button></form><a class="btn primary" href="${logged?'/dashboard':'/login'}">${logged?'لوحة التعلم':'تسجيل الدخول'}</a></div></header>${logged?'<nav class="academyMobileNav" aria-label="اختصارات الهاتف"><a href="/dashboard">لوحة التعلم</a><a href="/study">الدراسة</a><a href="/library">المرجع</a><a href="/exams">الاختبارات</a><a href="/account">حسابي</a></nav>':''}`
 
 function publicPage(path,logged,origin,locale='ar'){
  if(locale==='en'){
@@ -195,7 +196,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return isPrivatePage(url.pathname)?new Response(null,{status:302,headers:{Location:loginLocation(req),'Cache-Control':'private, no-store','X-Robots-Tag':'noindex'}}):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()

@@ -20,6 +20,22 @@ async function call(path,userId='',body,status=200,from=origin){
 assert.match(await call(''),/canonical/)
 assert.match(await call(''),/academyHero/)
 for(const p of ['courses','about'])assert.match(await call(p),/Academy Harrab/)
+for(const locale of ['ar','en']){
+ for(const route of ['', 'courses', 'about']){
+  const path=route+'?lang='+locale
+  const guest=await call(path)
+  assert.match(guest,/<a class="btn primary" href="\/login">/)
+  const signed=await call(path,'s')
+  assert.match(signed,/<a class="btn primary" href="\/dashboard">/)
+  assert.doesNotMatch(signed,/href="\/(?:login|register)(?:[?"#])/)
+ }
+}
+const returnReq=new Request(origin+'/reference?id=4&lang=en')
+const returnRes=await serve(returnReq,db,null,clock)
+assert.equal(returnRes.status,302)
+const returnUrl=new URL(returnRes.headers.get('location'),origin)
+assert.equal(returnUrl.pathname,'/login')
+assert.equal(returnUrl.searchParams.get('next'),'/reference?id=4&lang=en')
 for(const p of ['dashboard','settings','notifications','achievements','help','admin/overview'])await call(p,'',null,302)
 assert.match(await call('responsive.css'),/prefers-reduced-motion/)
 assert.match(await call('theme.js'),/localStorage/)
