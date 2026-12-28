@@ -322,6 +322,15 @@ html[data-hc-academy][data-academy-theme=dark] .academyMobileNav a[aria-current=
  html[data-hc-academy] body:has(.academyMobileNav){padding-block-end:calc(66px + env(safe-area-inset-bottom,0px));}
  html[data-hc-academy] body>.academyEcosystemFooter{margin-block-end:0}
 }
+
+/* Compact public/compatibility presentation, scoped outside the Studio shell. */
+html[data-hc-academy]:not([data-hc-studio]){font-size:14px;--hc-ui-radius:10px}
+html[data-hc-academy]:not([data-hc-studio]):not([data-academy-theme=dark]){--hc-bg:#f5f7fa;--hc-card:#fff;--hc-ui-ink:#182237;--hc-muted:#526176;--hc-border:#dbe2eb;--hc-ui-line:#dbe2eb;--hc-soft:#f0f3f7;--hc-ui-panel:#f0f3f7;--hc-blue-soft:#eaf0fa;--hc-ui-action:#394b93;--hc-ui-action-hover:#2e3e7d;--hc-shadow:0 3px 12px #18223706}
+html[data-hc-academy]:not([data-hc-studio]) .portal :is(.btn,.hc-learn-btn,.academyAction){min-height:40px;padding:.35rem .65rem;border-radius:7px}
+html[data-hc-academy]:not([data-hc-studio]) .portal :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){min-height:40px;padding:.35rem .55rem}
+html[data-hc-academy]:not([data-hc-studio]) .portal .grid{gap:.6rem}
+html[data-hc-academy]:not([data-hc-studio]) .portal .grid>article{padding:.8rem;border-radius:9px}
+@media(max-width:900px){html[data-hc-academy]:not([data-hc-studio]) .portal :is(input,select,textarea){font-size:16px}html[data-hc-academy]:not([data-hc-studio]) .academyWorkspace{width:calc(100% - 1rem);gap:.5rem;padding-block:.5rem}}
 `;
 
 // The original encrypted shell's global mobile nav/header rules are deliberately
