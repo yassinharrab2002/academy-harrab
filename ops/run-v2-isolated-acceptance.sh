@@ -89,7 +89,11 @@ step=image-build
 docker build --pull=false -t "$image" "$src"
 echo ACADEMY_CANDIDATE_IMAGE_BUILT
 step=sealed-english-corpus
-docker run --rm --network none --read-only --env-file "$tmp/legacy.env" --memory 384m --cpus 1 --mount "type=bind,src=$src/ops/translation-corpus.mjs,dst=/app/translation-corpus.mjs,readonly" --entrypoint node "$image" /app/translation-corpus.mjs verify /app/academy.enc
+# Pipe the verified script instead of bind-mounting it: an operator's umask 077
+# must not prevent the unprivileged image UID from reading the verifier.
+grep '^COURSE_KEY=' "$tmp/legacy.env" > "$tmp/translation.env"
+docker run --rm -i --network none --read-only --env-file "$tmp/translation.env" --memory 384m --cpus 1 --entrypoint node "$image" --input-type=module - verify /app/academy.enc < "$src/ops/translation-corpus.mjs"
+rm -f "$tmp/translation.env"
 echo ACADEMY_SEALED_ENGLISH_ACCEPTANCE_OK
 step=postgres-network
 docker network create --internal "$network" >/dev/null
