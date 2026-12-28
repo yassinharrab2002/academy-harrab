@@ -7,7 +7,7 @@ export const brandContents='<img class="hc-academy-brand-icon" src="/academy-ico
 export const academyBrand=()=>'<a href="/" class="hc-academy-brand" aria-label="Harrab Cloud Academy">'+brandContents+'</a>';
 const themeButton='<button type="button" class="hc-theme-button" data-academy-theme-toggle aria-label="Dark mode / الوضع الداكن" aria-pressed="false">◐</button>';
 export function academyAuthHeader(locale){
- return '<header class="academyHeader hc-auth-header">'+ecosystemBar()+'<div class="wrap bar">'+academyBrand()+'<div class="hc-auth-header-actions"><a href="/courses">'+t(locale,'Courses','المسارات')+'</a>'+themeButton+'</div></div></header>';
+ return '<header class="academyHeader hc-auth-header">'+ecosystemBar()+'<div class="wrap bar">'+academyBrand()+'<div class="hc-auth-header-actions"><form method="post" action="/language" class="academyLanguage" aria-label="Language"><button class="btn" name="lang" value="ar" lang="ar">العربية</button><button class="btn" name="lang" value="en" lang="en">English</button></form>'+themeButton+'</div></div></header>';
 }
 export function workspaceMenu(locale,admin=false,current='/dashboard',ownerView=false){
  const groups=ownerView?[
@@ -59,6 +59,7 @@ const ownerRoutes=new Set(['/admin/v2/support','/admin/v2/activation','/admin/v2
 /** Presentation-only transformation; never changes data, handlers, form actions or authorization. */
 export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',status=200}={}){
  if(typeof html!=='string'||!/^\s*<!doctype html>/i.test(html))return html;
+ const htmlLocale=html.match(/<html\b[^>]*\blang="(ar|en)"/i)?.[1];if(htmlLocale)locale=htmlLocale;
  const safePath=String(path).split('?')[0],auth=authRoutes.has(safePath),owner=ownerRoutes.has(safePath);
  const modernReader=safePath==='/learn'&&html.includes('data-lesson-reader');
  const classic=safePath==='/learn'&&!modernReader;
@@ -77,6 +78,11 @@ export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',st
   const header=academyAuthHeader(locale);
   if(/<header><div class="wrap bar"><a href="\/" class="logo">Academy Harrab<\/a><\/div><\/header>/.test(html))html=html.replace(/<header><div class="wrap bar"><a href="\/" class="logo">Academy Harrab<\/a><\/div><\/header>/,header);
   else if(!/<header\b/i.test(html))html=html.replace(/<main\b/i,header+'<main');
+  if((safePath==='/login'||safePath==='/register')&&html.includes('<form action="'+safePath+'"')){
+   const signup=safePath==='/register';
+   const panel='<aside class="hc-auth-welcome"><img src="/academy-icon.svg" width="56" height="56" alt="Harrab Cloud"><span class="hc-auth-kicker">Harrab Cloud · Academy</span><h1>'+t(locale,signup?'Start your learning journey':'Continue your learning journey',signup?'ابدأ رحلتك التعليمية':'واصل رحلتك التعليمية')+'</h1><p>'+t(locale,'Learn, practice and manage your progress in your own Academy account.','تعلّم وطبّق وتابع تقدمك في حسابك الخاص بالأكاديمية.')+'</p><div class="hc-auth-points"><span>'+routeIcon('/learn')+t(locale,'Structured lessons','دروس منظمة')+'</span><span>'+routeIcon('/lab')+t(locale,'Python workspace','مساحة بايثون')+'</span><span>'+routeIcon('/dashboard')+t(locale,'Personal progress','تقدم شخصي')+'</span></div><p class="hc-auth-private">'+t(locale,'Academy accounts are independent of Cloud and Developers.','حساب الأكاديمية مستقل عن Cloud وDevelopers.')+'</p></aside>';
+   html=html.replace(/<main\b[^>]*>/i,'<main class="wrap hc-auth-layout">'+panel+'<div class="hc-auth-form-panel">').replace('</main>','</div></main>');
+  }
  }
  if(classic){
   html=html.replace('data-hc-academy="true"','data-hc-academy="true" data-hc-classic="true"');
@@ -87,6 +93,9 @@ export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',st
   const target='<main class="wrap portal">';
   if(html.includes(target))html=html.replace(target,'<div class="wrap academyWorkspace">'+workspaceMenu(locale,false,safePath,owner)+'<main class="portal">').replace('</main>','</main></div>');
  }
+ // Explicit same-origin locale return paths only; no arbitrary redirect parameters.
+ if(!classic&&/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/.test(safePath))html=html.replaceAll('<form method="post" action="/language" class="academyLanguage" aria-label="Language">','<form method="post" action="/language" class="academyLanguage" aria-label="Language"><input type="hidden" name="returnTo" value="'+esc(safePath)+'">');
+ if(auth&&!html.includes('academyEcosystemFooter')&&/<\/html>/i.test(html)&&!/<body\b/i.test(html))html=html.replace(/<\/html>/i,ecosystemFooter(locale)+'</html>');
  // The old encrypted shell uses a fixed footer; public and modern pages must not inherit it.
  if(!classic&&/<body\b/i.test(html)){
   if(!html.includes('academyEcosystemFooter')&&/<\/body>/i.test(html))html=html.replace(/<\/body>/i,ecosystemFooter(locale)+'</body>');
@@ -123,6 +132,58 @@ export const academyRedesignCSS=baseAcademyRedesignCSS+`
 .hc-release-preview-steps{display:grid;gap:.5rem}
 .hc-release-preview-steps span{padding:.7rem;border:1px solid var(--hc-border);border-radius:10px;font-weight:650;color:var(--hc-ui-ink)}
 .hc-release-notice{padding:.75rem 1rem;background:var(--hc-card);border:1px solid var(--hc-border);border-inline-start:3px solid var(--hc-accent,#0c81bc);border-radius:12px;overflow-wrap:anywhere}
+/* Operational overview: live and draft data stay visually separate. */
+.hc-owner-console{display:grid;gap:1rem;min-width:0}
+.hc-owner-heading{display:flex;justify-content:space-between;gap:1rem;align-items:end;flex-wrap:wrap}
+.hc-owner-heading h1{font-size:clamp(1.75rem,3vw,2.45rem);margin:.35rem 0;letter-spacing:-.035em}
+.hc-owner-heading p{margin:.2rem 0}
+.hc-owner-heading-date{padding:.55rem .8rem;background:var(--hc-card);border:1px solid var(--hc-border);border-radius:10px;font-size:.84rem;color:var(--hc-muted)}
+.hc-owner-priority{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:1rem}
+.hc-owner-primary,.hc-owner-rollout{min-width:0;border:1px solid var(--hc-border);border-radius:18px;padding:clamp(1rem,2.5vw,1.5rem);display:grid;gap:.6rem;align-content:start}
+.hc-owner-primary{background:linear-gradient(135deg,#071a31,#114d77);color:#f6fbff}
+html[data-hc-academy] .portal .hc-owner-primary :is(h2,p,strong){color:#f6fbff}
+.hc-owner-primary .hc-hero-pill{justify-self:start;background:#ffffff1c;color:white;border-color:#ffffff44}
+.hc-owner-primary-value{display:flex;gap:.65rem;align-items:baseline;flex-wrap:wrap}
+.hc-owner-primary-value strong{font-size:clamp(2.5rem,5vw,4rem);line-height:1}
+.hc-owner-primary .btn,.hc-owner-rollout .btn{justify-self:start}
+.hc-owner-rollout{background:var(--hc-card)}
+.hc-owner-rollout .hc-hero-pill{justify-self:start}
+.hc-owner-draft-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}
+.hc-owner-draft-counts>div,.hc-owner-metrics article{display:grid;gap:.4rem;border-radius:12px;background:var(--hc-soft);border:1px solid var(--hc-border);padding:.75rem;min-width:0}
+.hc-owner-draft-counts strong{font-size:1.45rem;line-height:1.15}
+.hc-owner-draft-counts span,.hc-owner-metrics span{font-size:.78rem;color:var(--hc-muted);overflow-wrap:anywhere}
+.hc-owner-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem}
+html[data-hc-academy] .portal .hc-owner-console section{margin:0}
+.hc-owner-modules{display:grid;gap:.9rem}
+.hc-owner-group{background:var(--hc-card);border:1px solid var(--hc-border);border-radius:17px;padding:1rem}
+.hc-owner-module-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.hc-owner-module{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:start;gap:.75rem;padding:.85rem;border:1px solid var(--hc-border);border-radius:11px;text-decoration:none;background:var(--hc-soft);min-width:0}
+.hc-owner-module>span:nth-child(2){display:grid;gap:.35rem}
+.hc-owner-module strong{font-size:.96rem;color:var(--hc-ui-ink);overflow-wrap:anywhere}
+.hc-owner-module small{font-size:.8rem;color:var(--hc-muted);overflow-wrap:anywhere}
+.hc-owner-module-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:var(--hc-blue-soft);color:var(--hc-ui-ink);font:700 1.1rem/1 system-ui}
+@media(max-width:850px){.hc-owner-priority{grid-template-columns:1fr}.hc-owner-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.hc-owner-module-grid{grid-template-columns:1fr}.hc-owner-group{padding:.75rem}.hc-owner-module{padding:.65rem}.hc-owner-draft-counts>div{padding:.55rem}}
+html[data-hc-academy][data-hc-academy-page=auth] .hc-auth-layout{width:min(100% - 2rem,1040px);max-width:1040px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;padding:0!important;background:var(--hc-card);border-radius:22px;overflow:hidden}
+.hc-auth-welcome{background:linear-gradient(135deg,#071a31,#0b4674);color:#f7fcff;display:flex;flex-direction:column;align-items:flex-start;gap:.9rem;padding:clamp(1.4rem,4vw,2.8rem)}
+.hc-auth-welcome h1{font-size:clamp(1.65rem,3vw,2.55rem);line-height:1.25;letter-spacing:-.03em;color:#f7fcff;margin:0}
+.hc-auth-kicker{font-size:.8rem;color:#c7e7fb;font-weight:700}
+.hc-auth-welcome p{color:#c7e7fb;line-height:1.65;margin:0}
+.hc-auth-points{display:grid;gap:.65rem;width:100%;margin:.4rem 0}
+.hc-auth-points span{display:flex;align-items:center;gap:.6rem;border:1px solid #ffffff38;border-radius:11px;padding:.75rem}
+.hc-auth-private{font-size:.8rem;margin-block-start:auto!important}
+.hc-auth-form-panel{padding:clamp(1.25rem,4vw,2.5rem);min-width:0;align-self:center}
+.hc-auth-form-panel h2{font-size:clamp(1.65rem,3vw,2rem);margin:0 0 1.1rem;color:var(--hc-ui-ink)}
+html[data-hc-academy] .hc-auth-header-actions{display:flex;align-items:center;gap:.4rem}
+html[data-hc-academy] .hc-auth-header-actions .academyLanguage{display:flex}
+@media(max-width:700px){
+ html[data-hc-academy][data-hc-academy-page=auth] .hc-auth-layout{grid-template-columns:1fr;width:calc(100% - 1.5rem);margin-block:1.1rem!important}
+ .hc-auth-welcome{padding:1.1rem;gap:.5rem}
+ .hc-auth-welcome img{width:38px;height:38px}
+ .hc-auth-welcome h1{font-size:1.5rem}
+ .hc-auth-points,.hc-auth-private{display:none!important}
+ .hc-auth-form-panel{padding:1.2rem}
+}
 /* Workspace 2.0: fixed layout roles, static footer, compact responsive navigation. */
 html[data-hc-academy] { --hc-ui-radius:18px; --hc-accent:#0c81bc; --hc-ui-action:#075d99; }
 html[data-hc-academy]:not([data-hc-classic]) body { min-height:100dvh; display:flex;flex-direction:column; }
