@@ -38,3 +38,13 @@ test('offline tutor chooses bounded local hints without any source upload or gen
  assert.equal(selectTutorRule('',false,true,tutorRules),'Timeout');assert.equal(selectTutorRule('',true,false,tutorRules),'Success');
  for(const hints of Object.values(tutorRules)){assert.equal(hints.length,2);assert.ok(hints.every(h=>h.length===2))}
 });
+
+test('approved packages are pinned first-party wheels; arbitrary packages and paths fail closed',async()=>{
+ const {packageChoices,packageAssets,servePackageAsset}=await import('../server/product/ide-packages.mjs');
+ const {validWorkspace}=await import('../server/product/ide-runtime.mjs');
+ assert.deepEqual(packageChoices,['packaging','python-dateutil','attrs','pytz']);
+ const w={files:[{name:'main.py',code:'pass'}],mode:'run',entry:'main.py'};
+ assert.equal(validWorkspace({...w,packages:['attrs']}),true);assert.equal(validWorkspace({...w,packages:['https://example.invalid/evil.whl']}),false);assert.equal(validWorkspace({...w,packages:['attrs','attrs']}),false);
+ for(const n of Object.keys(packageAssets)){const r=await servePackageAsset(n,'GET');assert.equal(r.status,200);assert.ok((await r.arrayBuffer()).byteLength>0)}
+ assert.equal(await servePackageAsset('../six-1.17.0-py2.py3-none-any.whl','GET'),null);
+});

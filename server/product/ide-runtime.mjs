@@ -1,13 +1,16 @@
+import {packageChoices} from './ide-packages.mjs';
 import {RUNTIME_PREFIX} from '../v2/lab-runtime.mjs';
 export const IDE_FRAME='/academy-ide/frame';
 export const IDE_FRAME_SCRIPT='/academy-ide/frame.js';
 export const IDE_LIMITS=Object.freeze({files:16,fileBytes:16384,totalBytes:98304,runMs:8000,loadMs:50000,outputChars:16000});
+const allowedPackages=packageChoices;
 const filename=/^[A-Za-z_][A-Za-z0-9_.-]{0,46}\.(?:py|txt|md|json|csv)$/;
 export function validWorkspace(input){
  if(!input||!Array.isArray(input.files)||input.files.length<1||input.files.length>IDE_LIMITS.files||!['run','test','trace','analysis','format'].includes(input.mode))return false;
  const names=new Set(),encoder=new TextEncoder();let total=0;
  for(const row of input.files){if(!row||Object.keys(row).length!==2||typeof row.name!=='string'||!filename.test(row.name)||row.name.includes('..')||names.has(row.name.toLowerCase())||typeof row.code!=='string')return false;names.add(row.name.toLowerCase());const bytes=encoder.encode(row.code).length;if(bytes>IDE_LIMITS.fileBytes)return false;total+=bytes}
  if(total>IDE_LIMITS.totalBytes)return false;
+ if(input.packages!==undefined&&(!Array.isArray(input.packages)||input.packages.length>allowedPackages.length||new Set(input.packages).size!==input.packages.length||!input.packages.every(x=>typeof x==='string'&&allowedPackages.includes(x))))return false;
  if(input.mode!=='test')return typeof input.entry==='string'&&input.entry.endsWith('.py')&&input.files.some(f=>f.name===input.entry);
  return input.files.some(f=>/^test_[A-Za-z0-9_]+\.py$/.test(f.name));
 }
@@ -21,7 +24,7 @@ function workerMain(base,limits,validator){
   try{
    importScripts(base+'pyodide.js');
    const py=await loadPyodide({indexURL:base,lockFileURL:base+'pyodide-lock.json',stdLibURL:base+'python_stdlib.zip',stdout:append,stderr:append});
-   py.setStdout({batched:append});py.setStderr({batched:append});py.FS.mkdir('/workspace');
+   py.setStdout({batched:append});py.setStderr({batched:append});if(input.packages?.length)await py.loadPackage(input.packages);py.FS.mkdir('/workspace');
    for(const f of input.files)py.FS.writeFile('/workspace/'+f.name,f.code,{encoding:'utf8'});
    self.postMessage({kind:'loaded'});
    let ok=true,extra={};
@@ -45,11 +48,11 @@ function workerMain(base,limits,validator){
 }
 export function makeIdeWorkerSource(origin){
  const source=validWorkspace.toString().replaceAll('IDE_LIMITS','limits');
- return 'const limits='+JSON.stringify(IDE_LIMITS)+';const filename='+filename.toString()+';const validate='+source+';('+workerMain.toString()+')('+JSON.stringify(origin+RUNTIME_PREFIX)+',limits,validate);';
+ return 'const limits='+JSON.stringify(IDE_LIMITS)+';const allowedPackages='+JSON.stringify(allowedPackages)+';const filename='+filename.toString()+';const validate='+source+';('+workerMain.toString()+')('+JSON.stringify(origin+RUNTIME_PREFIX)+',limits,validate);';
 }
 export function makeIdeFrameScript(origin){
  const source=makeIdeWorkerSource(origin),validator=validWorkspace.toString().replaceAll('IDE_LIMITS','limits');
- return '(()=>{const origin='+JSON.stringify(origin)+',source='+JSON.stringify(source)+',limits='+JSON.stringify(IDE_LIMITS)+',filename='+filename.toString()+',valid='+validator+';'+String.raw`
+ return '(()=>{const origin='+JSON.stringify(origin)+',source='+JSON.stringify(source)+',limits='+JSON.stringify(IDE_LIMITS)+',allowedPackages='+JSON.stringify(allowedPackages)+',filename='+filename.toString()+',valid='+validator+';'+String.raw`
  let current=null,worker=null,objectUrl='',timer=0,startedAt=0,loaded=false;
  const send=message=>parent.postMessage(message,origin);
  function clean(){clearTimeout(timer);if(worker)worker.terminate();worker=null;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl='';current=null;loaded=false}
@@ -62,7 +65,7 @@ export function makeIdeFrameScript(origin){
   try{objectUrl=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));worker=new Worker(objectUrl);timer=setTimeout(()=>finish(id,{kind:'unavailable'}),limits.loadMs);
    worker.onmessage=x=>{if(current!==id||!x.data)return;const d=x.data;if(d.kind==='loaded'&&!loaded){loaded=true;startedAt=performance.now();clearTimeout(timer);timer=setTimeout(()=>finish(id,{kind:'timeout'}),limits.runMs);send({kind:'running',id});return}
    if(d.kind==='result'&&loaded&&typeof d.output==='string'){finish(id,{kind:'result',ok:d.ok===true,output:d.output.slice(0,limits.outputChars),truncated:d.truncated===true,...(typeof d.formatted==='string'&&new TextEncoder().encode(d.formatted).length<=limits.fileBytes?{formatted:d.formatted}:{}),...(Array.isArray(d.trace)?{trace:d.trace.slice(0,120).filter(x=>x&&typeof x.file==='string'&&Number.isInteger(x.line)).map(x=>({file:x.file.slice(0,64),line:x.line,locals:Object.fromEntries(Object.entries(x.locals||{}).slice(0,8).map(([k,v])=>[k.slice(0,40),String(v).slice(0,120)]))}))}:{})});return}if(d.kind==='unavailable')finish(id,{kind:'unavailable'});};
-   worker.onerror=()=>finish(id,{kind:'unavailable'});worker.postMessage({files:m.files,mode:m.mode,entry:m.entry});
+   worker.onerror=()=>finish(id,{kind:'unavailable'});worker.postMessage({files:m.files,mode:m.mode,entry:m.entry,packages:m.packages});
   }catch{finish(id,{kind:'unavailable'})}
  });
  addEventListener('pagehide',clean);send({kind:'ready'});
