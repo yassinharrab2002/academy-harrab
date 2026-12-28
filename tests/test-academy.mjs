@@ -135,6 +135,10 @@ assert.ok(importPreview.visible>=1)
 await call('api/admin/v2/curriculum-import','o',{sourceDigest:importPreview.sourceDigest,assignments:importPreview.units.map(()=>-1),reason:'Do not overwrite existing drafts'},409)
 assert.equal((await pool.query('SELECT count(*) n FROM v2_curriculum_import')).rows[0].n,0)
 console.log('ACADEMY_V2_IMPORT_NO_OVERWRITE_OK')
+const accessPreview=await call('api/admin/v2/access-preview?uid=s','o')
+assert.equal(accessPreview.hypothetical,true)
+assert.equal(accessPreview.activated,false)
+await call('api/admin/v2/access-preview?uid=s','s',null,403)
 
 
 

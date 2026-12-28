@@ -1,3 +1,5 @@
+import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
+import {renderAccessPreview} from './v2/access-preview-ui.mjs'
 import {projectId,projectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
 import {renderProjectOverview,projectOverviewScript,renderProjectSession,projectSessionScript,projectCSS} from './v2/project-ui.mjs'
 import {assessmentOverview,startAssessment,submitAssessment} from './v2/assessment.mjs'
@@ -233,7 +235,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','lab','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','lab','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
@@ -243,6 +245,12 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  user=await q('SELECT * FROM users WHERE id=?',id).first()
  }
  if(user.blocked&&!admin)fail('الحساب موقوف من الإدارة',403)
+ // This candidate has no activation writer. Fail closed if an operator enables V2 before all learning routes are integrated.
+ if(!admin){
+  try{const runtime=await readRuntimeConfig(db);if(learningRuntimeHeld(runtime,path,admin))fail('Academy 2.0 runtime integration pending',503)}
+  catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+
  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Africa/Casablanca'}).format(now*1000)
  const plan=plans.find(p=>p.id===user.plan&&p.active&&user.expires>now)
  const limit=((plan?.minutes??cfg.minutes)+user.bonus)*60
@@ -253,6 +261,17 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(['admin/v2/access-preview','api/admin/v2/access-preview'].includes(path)){
+ if(!admin||user.blocked)fail('للإدارة فقط',403)
+ if(post)fail('طريقة غير مقبولة',405)
+ try{
+  if(url.searchParams.getAll('uid').length!==1||url.searchParams.getAll('release').length>1||[...url.searchParams.keys()].some(k=>!['uid','release','lang'].includes(k)))fail('طلب غير صالح',400)
+  const state=await readAccessPreview(db,id,url.searchParams.get('uid'),url.searchParams.get('release'),now)
+  if(path.startsWith('api/'))return json(state)
+  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+  return send(head+'<title>Academy 2.0 | Access preview</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderAccessPreview(state,locale)+'</main></body></html>')
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(['admin/v2/curriculum-import','api/admin/v2/curriculum-import'].includes(path)){
  if(!admin||user.blocked)fail('للإدارة فقط',403)

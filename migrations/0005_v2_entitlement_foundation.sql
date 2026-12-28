@@ -173,6 +173,14 @@ CREATE TABLE v2_release_candidates (
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- A runtime pointer is separate from a prepared candidate. No activation writer is installed yet.
+CREATE TABLE v2_active_runtime (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ release_id text NOT NULL REFERENCES v2_release_candidates(id) ON DELETE RESTRICT,
+ config_revision bigint NOT NULL CHECK(config_revision>=1),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ activated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 -- One current server-owned challenge per account and unit. Existing attempts remain authoritative.
 CREATE TABLE v2_assessment_challenges (
  uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE,

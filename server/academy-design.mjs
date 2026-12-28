@@ -44,7 +44,7 @@ export function renderPublicBody(path,logged,parts,locale){
 }
 const authRoutes=new Set(['/login','/register','/logout','/password/recover','/admin/password-reset','/security/totp']);
 const studentRoutes=new Set(['/lab','/dashboard','/account','/settings','/study','/roadmap','/library','/reference','/portfolio','/exams','/certificates','/notifications','/achievements','/help']);
-const ownerRoutes=new Set(['/admin','/admin/overview','/admin/analytics','/admin/certificates','/admin/v2/access','/admin/v2/plans','/admin/v2/overview','/admin/v2/students','/admin/v2/student','/admin/v2/curriculum','/admin/v2/curriculum/node','/admin/v2/platform-settings','/admin/v2/releases','/admin/v2/curriculum-import']);
+const ownerRoutes=new Set(['/admin','/admin/overview','/admin/analytics','/admin/certificates','/admin/v2/access','/admin/v2/plans','/admin/v2/overview','/admin/v2/students','/admin/v2/student','/admin/v2/curriculum','/admin/v2/curriculum/node','/admin/v2/platform-settings','/admin/v2/releases','/admin/v2/curriculum-import','/admin/v2/access-preview']);
 /** Presentation-only transformation; never changes data, handlers, form actions or authorization. */
 export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',status=200}={}){
  if(typeof html!=='string'||!/^\s*<!doctype html>/i.test(html))return html;
