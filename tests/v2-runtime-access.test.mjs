@@ -44,6 +44,7 @@ function fixture({enabled=false,pointer=true,revision=1}={}){
   if(sql.startsWith('SELECT enabled,revision'))return {enabled,revision};
   if(sql.startsWith('SELECT release_id,config_revision'))return pointer?{release_id:releaseId,config_revision:revision}:null;
   if(sql.startsWith('SELECT id,digest,snapshot'))return row(snapshot);
+  if(sql.startsWith('SELECT id,digest FROM v2_release_candidates'))return {id:releaseId,digest:row(snapshot).digest};
   if(sql.includes("kind='owner'"))return {data:'{"uid":"owner"}'};
   if(sql.startsWith('SELECT id,blocked FROM users'))return {id:a[0],blocked:0};
   if(sql.startsWith('SELECT id,blocked,plan,expires,request'))return {...user,request:''};

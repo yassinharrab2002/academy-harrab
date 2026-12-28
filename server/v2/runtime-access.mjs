@@ -97,24 +97,42 @@ async function candidate(db,id){
  const row=await db.prepare('SELECT id,digest,snapshot FROM v2_release_candidates WHERE id=?').bind(id).first();
  if(!row)fail('RELEASE_UNAVAILABLE',404);return verifyCandidate(row);
 }
+const activeCache=new Map();
+async function activeCandidate(db,id){
+ const meta=await db.prepare('SELECT id,digest FROM v2_release_candidates WHERE id=?').bind(id).first();
+ if(!meta||meta.id!==id||!/^[a-f0-9]{64}$/.test(meta.digest))fail('RELEASE_INTEGRITY_FAILED',503);
+ const key=id+':'+meta.digest,now=Date.now(),cached=activeCache.get(key);
+ if(cached&&cached.until>now)return cached.engine;
+ const engine=await candidate(db,id);
+ if(engine.digest!==meta.digest)fail('RELEASE_INTEGRITY_FAILED',503);
+ activeCache.clear();activeCache.set(key,{engine,until:now+60000});
+ return engine;
+}
 export async function readRuntimeConfig(db){
  const config=await db.prepare('SELECT enabled,revision FROM v2_access_config WHERE singleton').first();
  if(!config||typeof config.enabled!=='boolean'||!int(Number(config.revision)))fail('RUNTIME_CONFIG_INVALID',503);
  if(config.enabled===false)return {enabled:false,revision:Number(config.revision)};
  const pointer=await db.prepare('SELECT release_id,config_revision FROM v2_active_runtime WHERE singleton').first();
  if(!pointer||Number(pointer.config_revision)!==Number(config.revision))fail('RUNTIME_POINTER_INVALID',503);
- return {enabled:true,revision:Number(config.revision),engine:await candidate(db,pointer.release_id)};
+ return {enabled:true,revision:Number(config.revision),engine:await activeCandidate(db,pointer.release_id)};
 }
-async function readLegacyPlan(db,user){
+export async function readLegacyPlan(db,user){
  if(!user.plan)return null;
  const row=await db.prepare("SELECT id,data FROM records WHERE kind='plan' AND id=?").bind(user.plan).first();
  if(!row)return null;
  let data;try{data=JSON.parse(row.data)}catch{fail('LEGACY_PLAN_INVALID',503)}
  return {id:row.id,active:data.active===true};
 }
-async function restrictionsFor(db,uid){
+export async function restrictionsFor(db,uid){
  const {results}=await db.prepare('SELECT feature_key,denied,CASE WHEN expires_at IS NULL THEN NULL ELSE floor(extract(epoch FROM expires_at))::bigint END expires FROM v2_user_restrictions WHERE uid=? ORDER BY feature_key').bind(uid).all();
  return results.map(r=>({...r,expires:r.expires===null?null:Number(r.expires)}));
+}
+export async function runtimeAccount(db,engine,user,now){
+ const assignment=await db.prepare('SELECT uid,release_id,profile_key,mode,expires_at FROM v2_student_assignments WHERE uid=?').bind(user.id).first();
+ const legacyPlan=await readLegacyPlan(db,user);
+ const account=effectiveProfile(engine,{user,legacyPlan,assignment:assignment??null,now});
+ const restrictions=await restrictionsFor(db,user.id);
+ return {account,restrictions};
 }
 export async function readAccessPreview(db,ownerUid,uid,releaseId,now){
  if(!ownerUid||typeof uid!=='string'||uid.length>256||!uid||uid===ownerUid||!int(now))fail('STUDENT_UNAVAILABLE',404);

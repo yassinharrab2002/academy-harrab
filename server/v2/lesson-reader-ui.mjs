@@ -18,14 +18,14 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
  }
  function statusError(e){return e?.status===402?t('Study time unavailable. Review your account.','وقت الدراسة غير متاح. راجع حسابك.'):t('Session interrupted. Try starting again.','انقطعت الجلسة. حاول البدء مجددًا.')}
  function tick(){if(!active)return;if(document.hidden||now()-lastAction>300000){halt();return}
-  clock.textContent=admin?t('Unlimited','غير محدود'):format(Math.max(0,remaining-Math.max(0,Math.ceil((now()-(deadline-leaseSeconds*1000))/1000))));
+  clock.textContent=admin||remaining===null?t('Unlimited','غير محدود'):format(Math.max(0,remaining-Math.max(0,Math.ceil((now()-(deadline-leaseSeconds*1000))/1000))));
  }
  let leaseSeconds=0;
  async function renew(e){
   if(!active||e!==epoch||document.hidden||now()-lastAction>300000){if(e===epoch)halt();return false}
   try{const x=await api('/api/time',{});if(!active||e!==epoch||document.hidden)return false;
    admin=x.admin===true;
-   if(!admin&&(!Number.isInteger(x.seconds)||x.seconds<1||x.seconds>15||!Number.isInteger(x.remaining)||x.remaining<0))throw Error('lease');
+   if(!admin&&(!Number.isInteger(x.seconds)||x.seconds<1||x.seconds>15||x.remaining!==null&&(!Number.isInteger(x.remaining)||x.remaining<0)))throw Error('lease');
    leaseSeconds=admin?0:x.seconds;remaining=admin?0:x.remaining;deadline=admin?Infinity:now()+leaseSeconds*1000;
    tick();if(!admin)renewTimer=setTimeout(()=>renew(e),leaseSeconds*1000+70);return true;
   }catch(err){if(e===epoch)halt(statusError(err));return false}

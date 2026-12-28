@@ -173,6 +173,14 @@ CREATE TABLE v2_release_candidates (
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- A prepared release is immutable, including through accidental ad-hoc app writes.
+CREATE FUNCTION v2_reject_release_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ RAISE EXCEPTION 'Prepared Academy release is immutable';
+END;
+$$;
+CREATE TRIGGER v2_release_immutable BEFORE UPDATE OR DELETE ON v2_release_candidates
+FOR EACH ROW EXECUTE FUNCTION v2_reject_release_mutation();
 -- A runtime pointer is separate from a prepared candidate. No activation writer is installed yet.
 CREATE TABLE v2_active_runtime (
  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
@@ -180,6 +188,30 @@ CREATE TABLE v2_active_runtime (
  config_revision bigint NOT NULL CHECK(config_revision>=1),
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
  activated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+-- Explicit future native/free assignments: never inferred from draft enrollment proposals.
+CREATE TABLE v2_student_assignments (
+ uid text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ release_id text NOT NULL REFERENCES v2_release_candidates(id) ON DELETE RESTRICT,
+ profile_key text NOT NULL REFERENCES v2_entitlement_profiles(profile_key) ON DELETE RESTRICT,
+ mode text NOT NULL CHECK(mode IN ('native','free')),
+ expires_at bigint NOT NULL CHECK(expires_at>=0),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ CHECK(uid<>actor),
+ CHECK((mode='free' AND profile_key='free' AND expires_at=0) OR (mode='native' AND profile_key<>'free' AND expires_at>0))
+);
+-- One shared current lease per account, bound to release, policy and local day.
+CREATE TABLE v2_study_leases (
+ uid text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ release_id text NOT NULL REFERENCES v2_release_candidates(id) ON DELETE RESTRICT,
+ config_revision bigint NOT NULL CHECK(config_revision>=1),
+ profile_key text NOT NULL REFERENCES v2_entitlement_profiles(profile_key) ON DELETE RESTRICT,
+ profile_revision bigint NOT NULL CHECK(profile_revision>=1),
+ local_day text NOT NULL CHECK(local_day ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+ issued_at bigint NOT NULL CHECK(issued_at>0),
+ until_at bigint NOT NULL,
+ allocated_seconds integer NOT NULL CHECK(allocated_seconds BETWEEN 1 AND 15),
+ CHECK(until_at=issued_at+allocated_seconds)
 );
 -- One current server-owned challenge per account and unit. Existing attempts remain authoritative.
 CREATE TABLE v2_assessment_challenges (

@@ -1,3 +1,4 @@
+import {reserveV2StudyLease} from './v2/study-lease.mjs'
 import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
 import {renderAccessPreview} from './v2/access-preview-ui.mjs'
 import {projectId,projectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
@@ -246,8 +247,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(user.blocked&&!admin)fail('الحساب موقوف من الإدارة',403)
  // This candidate has no activation writer. Fail closed if an operator enables V2 before all learning routes are integrated.
+ let runtime=null
  if(!admin){
-  try{const runtime=await readRuntimeConfig(db);if(learningRuntimeHeld(runtime,path,admin))fail('Academy 2.0 runtime integration pending',503)}
+  try{runtime=await readRuntimeConfig(db);if(learningRuntimeHeld(runtime,path,admin))fail('Academy 2.0 runtime integration pending',503)}
   catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
 
@@ -681,6 +683,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(path==='api/time'&&post){
  if(admin)return json({admin:true})
+ if(runtime?.enabled){try{return json(await reserveV2StudyLease(db,id,now))}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}
  if(!limit)fail('لا تتوفر دقائق اليوم',402)
  const u=await q(`INSERT INTO usage(uid,day,spent,until) VALUES(?,?,15,?)
  ON CONFLICT(uid,day) DO UPDATE SET spent=usage.spent+15,until=excluded.until
