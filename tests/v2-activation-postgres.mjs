@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {openDatabase,adapter} from '../server/database.mjs';
-import {setupOwner,auth} from '../server/auth.mjs';
+import {setupOwner,auth,identity} from '../server/auth.mjs';
 import {newSecret,sealSecret,codeAt} from '../server/totp.mjs';
 import {curriculumImport} from '../server/v2/curriculum-import.mjs';
 import {savePlatformSettings} from '../server/v2/platform-settings.mjs';
@@ -18,7 +18,7 @@ import {activationReview} from '../server/v2/activation.mjs';
 const url=new URL(process.env.TEST_DATABASE_URL||'');
 if(!/^\/academy_test_[a-z0-9_]+$/.test(url.pathname))throw Error('Use a disposable isolated academy_test_ database');
 const pool=await openDatabase(url.href,process.env.TEST_BOOTSTRAP_URL),db=adapter(pool),dir=await mkdtemp(join(tmpdir(),'academy-v2-release-'));
-const clock=Math.floor(Date.now()/1000),course={parts:[[{id:'0-0',title:'Existing lesson',info:'Study this',src:'print(1)',answer:'SECRET'}]],units:[['Original unit']],tracks:[['Python']],projects:{}},password=randomBytes(24).toString('hex'),origin='https://academy.example.test';
+const clock=Math.floor(Date.now()/1000),course={parts:[[{id:'0-0',title:'Existing lesson',info:'Study this',src:'print(1)',q:'Choose the correct value',opts:['SECRET','two','three'],answer:'SECRET',why:'Fixture explanation'}]],units:[['Original unit']],tracks:[['Python']],projects:{}},password=randomBytes(24).toString('hex'),origin='https://academy.example.test';
 try{
  assert.equal((await pool.query('SELECT count(*) n FROM users')).rows[0].n,0);
  await setupOwner(pool,'owner@example.test',password);
@@ -31,7 +31,7 @@ try{
  await savePlatformSettings(db,owner,settings);
  const native=await saveCommercialDraft(db,owner,{action:'create',name:'Native',description:'Owner approved plan',currency:'MAD',price:'25.00',durationDays:30,reason:'Native fixture'});
  const planId=native.id;assert.match(planId,/^v2-/);
- for(const p of [null,'legacy',planId]){const profile=defaultDraft(p);profile.tracks=[track];profile.features.catalog=true;profile.features.lesson_read=true;profile.limits={dailyMinutes:15,monthlyMinutes:450,examAttempts:0};await saveDraftPolicy(db,owner,{profile,reason:'Fixture policy'},[{id:track}])}
+ for(const p of [null,'legacy',planId]){const profile=defaultDraft(p);profile.tracks=[track];profile.features.catalog=true;profile.features.lesson_read=true;for(const feature of ['lab','drafts','notes','exams'])profile.features[feature]=true;profile.limits={dailyMinutes:15,monthlyMinutes:450,examAttempts:2};await saveDraftPolicy(db,owner,{profile,reason:'Fixture policy'},[{id:track}])}
  await saveEnrollmentReview(db,owner,{action:'save',uid:'paid',revision:0,profileKey:'plan:legacy',mode:'preserve_existing',reason:'Preserve paid'},clock);
  await saveEnrollmentReview(db,owner,{action:'save',uid:'native',revision:0,profileKey:'plan:'+planId,mode:'start_on_activation',reason:'Native reviewed'},clock);
  const review=await reviewRelease(db,owner,course);assert.equal(review.ready,true,JSON.stringify(review.blockers));
@@ -58,8 +58,41 @@ try{
  await cp(new URL('../server/',import.meta.url),dir,{recursive:true});
  await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course}));
  const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
- async function call(path,uid,body,status=200){const req=new Request(origin+'/'+path,body?{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),r=await serve(req,db,uid?{userId:uid,email:uid+'@example.test'}:null,clock),txt=await r.text();assert.equal(r.status,status,path+' '+txt.slice(0,200));return r.headers.get('content-type')?.includes('json')?JSON.parse(txt):txt}
+ async function call(path,uid,body,status=200,site=origin){const req=new Request(origin+'/'+path,body?{method:'POST',headers:{origin:site,'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),r=await serve(req,db,uid?{userId:uid,email:uid+'@example.test'}:null,clock),txt=await r.text();assert.equal(r.status,status,path+' '+txt.slice(0,200));return r.headers.get('content-type')?.includes('json')?JSON.parse(txt):txt}
  assert.match(await call('account','student'),/Native/);
+ // Adversarial cases: independently authenticated identities, same lesson ids,
+ // foreign origin, SQL metacharacters, forged fields and session spoof.
+ const node=(await pool.query("SELECT id FROM v2_curriculum_nodes WHERE kind='lesson'")).rows[0].id;
+ const note='private-note-A <img src=x onerror=alert(1)>',code='print("private-code-A")';
+ await call('api/time','student',{},403,'https://untrusted.example');
+ await call('api/time','student',{});await call('api/time','other',{});
+ const n0=await call('api/v2/study/note?id='+node,'student');
+ const n1=await call('api/v2/study/note?id='+node,'student',{text:note,expectedRevision:n0.revision});
+ assert.equal((await call('api/v2/study/note?id='+node,'other')).text,'');
+ await call('api/v2/study/note?id='+node,'other',{text:'overwrite',expectedRevision:n1.revision},409);
+ const nA=await call('api/v2/study/note?id='+node,'student');assert.equal(nA.text,note);
+ const d0=await call('api/v2/drafts?id=lab','student');
+ const d1=await call('api/v2/drafts?id=lab','student',{code,expectedRevision:d0.revision});
+ assert.deepEqual((await call('api/v2/drafts?id=lab','other')).versions,[]);
+ await call('api/v2/drafts?id=lab','other',{code:'overwrite',expectedRevision:d1.revision},409);
+ assert.equal((await call('api/v2/drafts?id=lab','student')).versions[0].code,code);
+ const ticket=await call('api/help','student',{subject:'Private ticket A',text:'<script>test</script>'});
+ await call('api/help?id='+ticket.id,'other',null,404);
+ await call('api/help?id='+ticket.id,'other',{action:'close',revision:1},404);
+ assert.deepEqual(await call('api/help','other'),[]);
+ await call('api/help?id='+encodeURIComponent("' OR 1=1 --"),'other',null,404);
+ await call('api/v2/lesson?id='+encodeURIComponent("' OR 1=1 --"),'student',null,400);
+ await call('api/v2/study/note?id='+node,'other',{uid:'student',text:'overwrite',expectedRevision:n1.revision},400);
+ const exam=await call('api/v2/assessment/start','student',{unit:0});
+ await call('api/v2/assessment/submit','other',{token:exam.token,answers:[0]},404);
+ assert.equal((await pool.query("SELECT count(*) n FROM attempts WHERE uid='other'")).rows[0].n,0);
+ await call('api/admin/v2/student-controls?uid=student','other',null,403);
+ const spoof=new Request(origin+'/api/me',{headers:{'oai-authenticated-user-id':owner,'oai-authenticated-user-email':'owner@example.test'}});
+ assert.equal(await identity(pool,spoof),null);
+ const fakeCookie=new Request(origin+'/api/me',{headers:{cookie:'__Host-academy=not-a-valid-session','oai-authenticated-user-id':owner}});
+ assert.equal(await identity(pool,fakeCookie),undefined);
+ console.log('ACADEMY_ADVERSARIAL_CROSS_ACCOUNT_SQL_ORIGIN_TOKEN_AND_SPOOF_OK');
+
  await call('api/admin/v2/subscriptions','student',null,403);
  await call('api/request','student',{plan:'legacy'},409);
  await call('api/v2/subscription','student',{planId:planId,revision:0,action:'request'});
