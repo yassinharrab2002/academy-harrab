@@ -43,9 +43,17 @@ network="$tag"
 db="$tag-db"
 image="$tag-app"
 tmp=$(mktemp -d /run/academy-v2-acceptance.XXXXXX)
+step=prepare
 cleanup(){
  rc=$?
  trap - EXIT
+ if ((rc!=0)); then
+  printf 'ACADEMY_ACCEPTANCE_FAILED_STEP=%s\n' "$step"
+  if docker inspect "$db" >/dev/null 2>&1; then
+   docker inspect --format 'ACADEMY_TEST_DB_STATE={{.State.Status}} EXIT={{.State.ExitCode}} OOM={{.State.OOMKilled}}' "$db" || true
+   if [[ "$step" == postgres-* ]]; then docker logs --tail 40 "$db" 2>&1 | grep -E 'initdb: error|FATAL:|PANIC:|ERROR:|No space|Permission denied|ready to accept|database system|could not|invalid' | tail -25 || true; fi
+  fi
+ fi
  docker rm -f "$db" >/dev/null 2>&1 || true
  docker network rm "$network" >/dev/null 2>&1 || true
  docker image rm "$image" >/dev/null 2>&1 || true
@@ -77,28 +85,41 @@ for candidate in postgres:16 postgres:16-bookworm postgres:16-alpine; do
 done
 test -n "$pg_image" || { echo ACADEMY_POSTGRES16_IMAGE_REQUIRED; exit 1; }
 echo "ACADEMY_TEST_POSTGRES_IMAGE=$pg_image"
+step=image-build
 docker build --pull=false -t "$image" "$src"
 echo ACADEMY_CANDIDATE_IMAGE_BUILT
+step=postgres-network
 docker network create --internal "$network" >/dev/null
+echo ACADEMY_TEST_NETWORK_READY
+step=postgres-start
 docker run -d --name "$db" --network "$network" --env-file "$tmp/pg.env" --memory 512m --cpus 1 --tmpfs /var/lib/postgresql/data:rw,size=512m "$pg_image" >/dev/null
-for i in {1..60}; do
- if docker exec "$db" pg_isready -U academy_ci_admin -d postgres >/dev/null 2>&1; then break; fi
+echo ACADEMY_TEST_POSTGRES_STARTED
+step=postgres-readiness
+# Wait for the final real TCP server, not the image's temporary bootstrap server.
+ready=false
+for i in {1..120}; do
+ if [[ "$(docker inspect --format '{{.State.Running}}' "$db")" != true ]]; then echo ACADEMY_TEST_POSTGRES_EXITED; exit 1; fi
+ if docker exec "$db" pg_isready -h 127.0.0.1 -U academy_ci_admin -d postgres >/dev/null 2>&1; then ready=true; break; fi
  sleep 1
 done
-docker exec "$db" pg_isready -U academy_ci_admin -d postgres >/dev/null
-# Wait for the real TCP server, not the image's temporary bootstrap server.
-for i in {1..60}; do
- if docker exec "$db" pg_isready -h 127.0.0.1 -U academy_ci_admin -d postgres >/dev/null 2>&1; then break; fi
- sleep 1
-done
-docker exec "$db" pg_isready -h 127.0.0.1 -U academy_ci_admin -d postgres >/dev/null
+if [[ "$ready" != true ]]; then echo ACADEMY_TEST_POSTGRES_READINESS_TIMEOUT; exit 1; fi
+echo ACADEMY_TEST_POSTGRES_TCP_READY
+step=postgres-role
 docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U academy_ci_admin -d postgres <"$tmp/role.sql" >/dev/null
+echo ACADEMY_TEST_POSTGRES_ROLE_READY
 run(){
  label=$1;shift
+ step="test-$label-$1"
+ echo "ACADEMY_ACCEPTANCE_RUNNING=$label $1"
  docker run --rm --network "$network" --env-file "$tmp/$label.env" --memory 1100m --memory-swap 1400m --cpus 1 --mount "type=bind,src=$src/tests,dst=/app/tests,readonly" --entrypoint node "$image" "$@"
 }
 run legacy --test tests/academy-redesign.test.mjs tests/ecosystem-ui.test.mjs tests/workspace-redesign.test.mjs tests/studio-v3.test.mjs tests/product-p01.test.mjs tests/product-p02.test.mjs tests/product-p03.test.mjs tests/product-ide-storage.test.mjs tests/product-p04.test.mjs tests/product-p05.test.mjs
 echo ACADEMY_WORKSPACE_UI_REGRESSION_OK
+v2tests=()
+for t in "$src"/tests/v2-*.test.mjs; do v2tests+=("tests/${t##*/}"); done
+test "${#v2tests[@]}" -ge 20
+run legacy --test "${v2tests[@]}"
+echo ACADEMY_V2_POLICY_REGRESSION_OK
 run legacy tests/test-academy.mjs
 echo ACADEMY_REAL_ENCRYPTED_CURRICULUM_TESTS_OK
 run deployment tests/deploy.mjs

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {randomBytes} from 'node:crypto'
 import {openDatabase,migrate,folder} from '../server/database.mjs'
-import {cpSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {cpSync,writeFileSync,mkdtempSync,rmSync,readdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 const url=process.env.TEST_DATABASE_URL
@@ -55,7 +55,8 @@ try{
  const dir=mkdtempSync(join(tmpdir(),'academy-test-'))
  try{
  cpSync(folder,dir,{recursive:true})
- writeFileSync(join(dir,'0006_failed.sql'),'CREATE TABLE test_rollback(id int); SELECT 1/0;')
+ const next=String(readdirSync(dir).filter(n=>n.endsWith('.sql')).length).padStart(4,'0')
+ writeFileSync(join(dir,next+'_failed.sql'),'CREATE TABLE test_rollback(id int); SELECT 1/0;')
  await assert.rejects(migrate(pool,dir),e=>e.code==='22012')
  assert.equal((await pool.query("SELECT to_regclass('academy.test_rollback') x")).rows[0].x,null)
  assert.equal((await pool.query('SELECT count(*) n FROM academy.users')).rows[0].n,2)
