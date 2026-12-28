@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mkdtemp,copyFile,writeFile,rm} from 'node:fs/promises';
+import {mkdtemp,cp,writeFile,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -47,10 +47,11 @@ test('the service wires local routes and keeps actual learning/authentication ro
 test('actual service public routes work against synthetic lesson metadata and a read-only database fixture',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'academy-ui-fixture-'));
  try{
-  for(const name of ['service.mjs','ecosystem-ui.mjs','academy-design.mjs','i18n.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  await cp(new URL('../server/',import.meta.url),dir,{recursive:true});
+  await symlink(new URL('../node_modules/',import.meta.url),join(dir,'node_modules'),'dir');
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<a href="#home">Academy</a>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}],[{id:'b'},{id:'c'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
-  const db={prepare(sql){assert.equal(sql,'SELECT id,data FROM records WHERE kind=?');return {bind(kind){assert.ok(['settings','plan'].includes(kind));return {async all(){return {results:[]}}}}}}};
+  const db={prepare(sql){if(sql==='SELECT enabled,revision FROM v2_access_config WHERE singleton')return {async first(){return {enabled:false,revision:0}}};assert.equal(sql,'SELECT id,data FROM records WHERE kind=?');return {bind(kind){assert.ok(['settings','plan'].includes(kind));return {async all(){return {results:[]}}}}}}};
   const noDB=new Proxy({}, {get(){throw Error('public practice must not use the database')}});
   const root='https://academy.harrab-cloud.space';
   for(const locale of ['ar','en']){
