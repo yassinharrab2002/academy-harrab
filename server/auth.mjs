@@ -147,7 +147,7 @@ export async function auth(db,req,kind){
  try{uid=await transaction(db,async c=>{
   if(!await registrationAllowed(queryAdapter(c),{transactional:true}))return null;
   return create(c,email,secret)
- })}catch(err){if(err.code==='23505')return render(kind,'الحساب موجود',409);if(err instanceof DraftPolicyError)return closedRegistration(locale,503);throw err}
+ })}catch(err){if(err.code==='23505')return render(kind,'تعذر إنشاء الحساب. جرّب تسجيل الدخول.',409);if(err instanceof DraftPolicyError)return closedRegistration(locale,503);throw err}
  if(!uid)return closedRegistration(locale,403)
  }else{
  const ok=await verify(pw,row?.secret||'00000000000000000000000000000000:'+'00'.repeat(64))
