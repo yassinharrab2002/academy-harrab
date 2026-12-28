@@ -8,7 +8,7 @@ import {pipeline} from 'node:stream/promises'
 import {serveRuntime,runtimeFile,runtimeCsp,FRAME_PATH} from './v2/lab-runtime.mjs'
 import {auth,identity,setupOwner,revokeOtherSessions,changePassword,recovery,totpSettings} from './auth.mjs'
 import {openDatabase,adapter} from './database.mjs'
-import {serve} from './service.mjs'
+import {serve,runDueContentSchedule} from './service.mjs'
 import {languageResponse,localeOf} from './i18n.mjs'
 import {decorateAcademyDocument} from './academy-design.mjs'
 const env=process.env
@@ -107,7 +107,8 @@ async function boot(){
  })
  server.requestTimeout=30000
  server.listen(port,env.BIND_ADDRESS||'0.0.0.0',()=>console.log('academy ready on port',port))
- function stop(){server.close(async()=>{await pool.end();process.exit(0)});setTimeout(()=>process.exit(1),15000).unref()}
+ let scheduleBusy=false;const scheduler=setInterval(async()=>{if(scheduleBusy)return;scheduleBusy=true;try{const result=await runDueContentSchedule(db,Math.floor(Date.now()/1000));if(result)console.log('Academy scheduled content:',result.state)}catch(e){console.error('Content schedule check:',e.code||e.name)}finally{scheduleBusy=false}},60000);scheduler.unref();
+ function stop(){clearInterval(scheduler);server.close(async()=>{await pool.end();process.exit(0)});setTimeout(()=>process.exit(1),15000).unref()}
  process.once('SIGTERM',stop);process.once('SIGINT',stop)
 }
 boot().catch(e=>{

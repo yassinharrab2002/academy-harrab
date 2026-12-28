@@ -55,3 +55,12 @@ test('media library accepts bounded safe file signatures only and downloads priv
  const {renderMediaLibrary,mediaLibraryScript}=await import('../server/product/media-library-ui.mjs');
  const html=renderMediaLibrary({files:[{id:'media-a',sha256:'a'.repeat(64),filename:'notes.txt',mime:'text/plain',bytes:5}],limit:MEDIA_LIMIT,quota:2*MEDIA_LIMIT,count:1,bytes:5},'en');assert.match(html,/api\/admin\/product\/media-download/);assert.match(html,/remain owner-only/);new Function(mediaLibraryScript);
 });
+
+test('scheduled publication allows only editorial changes to the identical release structure',async()=>{
+ const {contentOnlyCompatible}=await import('../server/v2/activation.mjs');
+ const {renderContentSchedule,contentScheduleScript}=await import('../server/product/content-schedule-ui.mjs');
+ const old={schema:2,settings:{availability:'available'},nodes:[{id:'node-a',kind:'lesson',parent_id:'unit',source_lesson_id:'a',archived:false,position:1,revision:1,title_ar:'درس'}],plans:[],policies:[{features:['catalog']}]};
+ assert.equal(contentOnlyCompatible(old,{...old,nodes:[{...old.nodes[0],title_ar:'درس جديد',position:2,revision:2}]}),true);
+ for(const next of [{...old,settings:{availability:'maintenance'}},{...old,nodes:[{...old.nodes[0],parent_id:'elsewhere'}]},{...old,nodes:[...old.nodes,{id:'new'}]},{...old,nodes:[{...old.nodes[0],new_permission:'grant'}]},{...old,policies:[{features:['exams']}]}])assert.equal(contentOnlyCompatible(old,next),false);
+ assert.match(renderContentSchedule(null,null,[],'en',1798459200),/Scheduled content publication/);new Function(contentScheduleScript);
+});

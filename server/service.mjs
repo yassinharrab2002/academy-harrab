@@ -1,3 +1,4 @@
+import {renderContentSchedule,contentScheduleScript} from './product/content-schedule-ui.mjs';
 import {MEDIA_LIMIT,readMediaLibrary,storeMedia,getMedia,deleteMedia} from './product/media-library.mjs';
 import {renderMediaLibrary,mediaLibraryScript} from './product/media-library-ui.mjs';
 import {ownerNotices,ownerNoticeAction,studentNotices,markNoticeRead} from './product/notices.mjs';
@@ -19,7 +20,7 @@ import {renderProductDashboard,productDashboardCSS} from './product/learner-dash
 import {renderStudioOperations,studioOperationsScript} from './studio-operations.mjs';
 import {studioCSS,studioScript} from './studio-shell.mjs';
 import {renderSupport,supportScript} from './v2/support-ui.mjs'
-import {activationReview} from './v2/activation.mjs'
+import {activationReview,contentScheduleView,contentSchedulePreview,scheduleContentRelease,cancelContentSchedule,executeDueContentSchedule} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
 import {renderActivation,renderSubscription,renderOwnerSubscriptions,renderStudentControls,releaseControlScript} from './v2/release-control-ui.mjs'
 import {ownNotes,saveStudyGoal,referenceAccess,scopedReferenceMark,studyToolsAccess,certificateState,issueActiveCertificate} from './v2/study-tools.mjs'
@@ -64,6 +65,7 @@ import {promisify} from 'node:util'
 const runQR=promisify(execFile)
 import payload from './content.mjs'
 const {assets,course:C}=payload
+export const runDueContentSchedule=(db,now)=>executeDueContentSchedule(db,C,now);
 const source=Object.fromEntries(C.parts.flat().map(l=>[l.id,l]))
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const base={title:'تعلّم بايثون',subtitle:'من الصفر إلى الاحتراف',description:'تعلّم البرمجة بالعربية من أول حرف إلى بناء تطبيقات الويب والخوادم. اكتب بايثون في المتصفح، وتتبع القيم خطوة بخطوة واختبر حلولك.',minutes:15,open:true}
@@ -219,6 +221,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-curriculum-builder.js')return send(curriculumBuilderScript,'text/javascript')
  if(path==='academy-curriculum-builder.css')return send(curriculumBuilderCSS,'text/css')
+ if(path==='academy-content-schedule.js')return send(contentScheduleScript,'text/javascript')
  if(path==='academy-media-library.js')return send(mediaLibraryScript,'text/javascript')
  if(path==='academy-notices.js')return send(noticesScript,'text/javascript')
  if(path==='academy-notices.css')return send(noticesCSS,'text/css')
@@ -496,6 +499,19 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
   return send(head+'<title>Academy 2.0 | Curriculum studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumOverview({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);if(e?.code==='23505')return send(JSON.stringify({success:false,error:'DUPLICATE_SOURCE_LESSON'}),'application/json',409);throw e}
+ }
+ if(['api/admin/product/content-schedule','api/admin/product/content-schedule-cancel'].includes(path)){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(!post||url.search)fail('INVALID_QUERY',400);
+  try{return json(path.endsWith('-cancel')?await cancelContentSchedule(db,id,body,now):await scheduleContentRelease(db,id,C,body,now))}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='admin/product/content-schedule'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(post||[...url.searchParams.keys()].some(k=>!['lang','release'].includes(k)||url.searchParams.getAll(k)!==1))fail('INVALID_QUERY',400);
+  try{const state=await contentScheduleView(db,id),list=await activationReview(db,id,C,null,null,now),release=url.searchParams.get('release'),review=release?await contentSchedulePreview(db,id,C,release,now):null;
+   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+   return send(head+'<title>Academy | Scheduled publication</title><link rel="stylesheet" href="/academy-product-dashboard.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderContentSchedule(state,review,list.candidates,locale,now)+'</main><script src="/academy-content-schedule.js" defer></script></body></html>');
+  }catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
  }
  if(path==='api/admin/product/media-delete'){
   if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
