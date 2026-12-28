@@ -19,11 +19,11 @@ async function call(path,userId='',body,status=200,from=origin){
 }
 assert.match(await call(''),/canonical/)
 assert.match(await call(''),/academyHero/)
-for(const p of ['courses','about'])assert.match(await call(p),/Academy Harrab/)
+for(const p of ['courses','about'])assert.match(await call(p),/aria-label="Harrab Cloud Academy"/)
 for(const p of ['dashboard','settings','notifications','achievements','help','admin/overview'])await call(p,'',null,302)
 assert.match(await call('responsive.css'),/prefers-reduced-motion/)
 assert.match(await call('theme.js'),/localStorage/)
-for(const p of ['dashboard','settings','notifications','achievements','help'])assert.match(await call(p,'s'),/Academy Harrab/)
+for(const p of ['dashboard','settings','notifications','achievements','help'])assert.match(await call(p,'s'),/aria-label="Harrab Cloud Academy"/)
 assert.match(await call('dashboard?lang=en','s'),/data-learning-dashboard/)
 assert.match(await call('roadmap?lang=en','s'),/data-learning-roadmap/)
 await call('admin/overview','s',null,403)
@@ -147,7 +147,7 @@ await call('api/admin/v2/access-preview?uid=s','s',null,403)
 
 // Regression coverage for the redesigned portal and reference center.
 for(const p of ['study','exams','roadmap','portfolio','library','reference?id=0','certificates','admin/analytics'])await call(p,'',null,302)
-for(const p of ['study','exams','roadmap','portfolio','library','certificates'])assert.match(await call(p,'s'),/Academy Harrab/)
+for(const p of ['study','exams','roadmap','portfolio','library','certificates'])assert.match(await call(p,'s'),/aria-label="Harrab Cloud Academy"/)
 for(let i=0;i<24;i++)assert.match(await call('reference?id='+i,'s'),/referenceQuiz/)
 await call('reference?id=24','s',null,404)
 await call('reference?id=invalid','s',null,404)
@@ -158,7 +158,7 @@ assert.match(await call('sitemap.xml'),/\/courses/)
 assert.equal((await call('manifest.webmanifest')).display,'standalone')
 assert.match(await call('academy-sw.js'),/no-store/)
 await call('admin/analytics','s',null,403)
-assert.match(await call('admin/analytics','o'),/Academy Harrab/)
+assert.match(await call('admin/analytics','o'),/aria-label="Harrab Cloud Academy"/)
 const mark={kind:'ref_star',item:'0',value:'1'}
 await call('api/reference-mark','',mark,401)
 await call('api/reference-mark','s',mark,403,'https://elsewhere.example')
@@ -214,6 +214,7 @@ await call('api/admin/unit','o',{id:'0',fields:['first','goal','project','check'
 assert.equal((await call('api/catalog','o')).units[0][2],'project')
 await call('api/admin/stats','t',null,403)
 await call('api/admin/announcement','o',{text:'news'})
+await call('api/me','t') // Ensure the recipient exists before sending a private message.
 await call('api/admin/message','o',{uid:'t',text:'personal'})
 const note={kind:'note',item:'0-0',value:'private'}
 for(const [kind,item,value] of [['goal','weekly','70'],['last','current','0-0'],['done','0-0','1'],['practice','0-0','1'],['stars','0-0','1'],['passed','1','1']])await call('api/activity','t',{kind,item,value})
