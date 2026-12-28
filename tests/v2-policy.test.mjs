@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mkdtemp,mkdir,copyFile,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {pathToFileURL} from 'node:url';
 import {FEATURE_KEYS,defaultDraft,normalizeProfile,selectProfile,decideLearningAccess,checkAllowance,checkExamAttempt} from '../server/v2/entitlements.mjs';
 import {readAccessFoundation,renderAccessFoundationBody} from '../server/v2/admin-access.mjs';
 const now=1798200000;
@@ -75,4 +79,39 @@ test('foundation migration is additive default-off with a closed free draft and 
  assert.match(service,/path==='admin\/v2\/access'\|\|path==='api\/admin\/v2\/access'\)\{\s*if\(!admin\)fail/);
  assert.match(service,/if\(post\)fail\('الواجهة للقراءة فقط حاليًا',405\)/);
  assert.doesNotMatch(service,/decideLearningAccess\(/);
+});
+
+test('actual owner-only service route works against a strictly read-only synthetic database',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'academy-v2-route-'));
+ try{
+  await mkdir(join(dir,'v2'));
+  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}]]}}));
+  const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
+  const executed=[];
+  const db={prepare(sql){
+   assert.match(sql,/^SELECT /);executed.push(sql);
+   let args=[];
+   return {bind(...v){args=v;return this},
+    async all(){
+     if(sql.startsWith('SELECT id,data FROM records WHERE kind='))return {results:args[0]==='owner'?[{id:'primary',data:JSON.stringify({uid:'owner-id'})}]:[]};
+     if(sql.startsWith('SELECT p.profile_key'))return {results:[{profile_key:'free',revision:0,published:false,enabled_features:0,daily_minutes:0}]};
+     throw Error('Unexpected all query')
+    },
+    async first(){
+     if(sql.startsWith('SELECT * FROM users WHERE id='))return {id:args[0],blocked:0,plan:'',expires:0,bonus:0};
+     if(sql.startsWith('SELECT enabled,revision FROM v2_access_config'))return {enabled:false,revision:0};
+     throw Error('Unexpected first query')
+    }
+   }
+  }};
+  const origin='https://academy.example.org';
+  const owner={userId:'owner-id',email:'owner@example.org'},student={userId:'student-id',email:'student@example.org'};
+  const guest=await serve(new Request(origin+'/admin/v2/access'),db,null);assert.equal(guest.status,302);
+  const denied=await serve(new Request(origin+'/api/admin/v2/access'),db,student);assert.equal(denied.status,403);
+  const allowed=await serve(new Request(origin+'/admin/v2/access?lang=en'),db,owner);assert.equal(allowed.status,200);assert.match(await allowed.text(),/Access and plan control/);
+  const api=await serve(new Request(origin+'/api/admin/v2/access'),db,owner);assert.equal(api.status,200);assert.equal((await api.json()).enabled,false);
+  const post=await serve(new Request(origin+'/api/admin/v2/access',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{"enabled":true}'}),db,owner);assert.equal(post.status,405);
+  assert.ok(executed.every(sql=>sql.startsWith('SELECT ')));
+ }finally{await rm(dir,{recursive:true,force:true})}
 });

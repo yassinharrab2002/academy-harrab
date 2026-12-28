@@ -7,7 +7,7 @@ export async function readAccessFoundation(db,legacyPlans){
  const {results:profiles}=await db.prepare(`SELECT p.profile_key,p.plan_id,p.revision,p.published,p.all_tracks,p.daily_minutes,p.monthly_minutes,p.exam_attempts, count(r.feature_key) FILTER (WHERE r.enabled)::int enabled_features FROM v2_entitlement_profiles p LEFT JOIN v2_feature_rules r USING(profile_key) GROUP BY p.profile_key ORDER BY p.profile_key`).all();
  return {enabled:cfg.enabled,revision:cfg.revision,profiles,features:FEATURE_CATALOG,legacyPlans:legacyPlans.map(plan=>({id:plan.id,name:plan.name,active:plan.active===true}))};
 }
-export function accessFoundationBody(state,locale){
+export function renderAccessFoundationBody(state,locale){
  const ar=locale!=='en',t=(en,a)=>ar?a:en;
  const status=state.enabled?t('V2 activation requires separate review','التفعيل يتطلب مراجعة مستقلة'):t('Legacy authorization remains active','الولوج الحالي مستمر');
  const rows=state.profiles.map(p=>'<article class="hc-academy-card"><h3>'+esc(p.profile_key==='free'?t('Free-account profile','ملف الحساب المجاني'):p.plan_id)+'</h3><p>'+t('Revision','الإصدار')+': '+esc(p.revision)+' · '+(p.published?t('Published','منشور'):t('Draft','مسودة'))+'</p><p>'+esc(p.enabled_features)+' / '+FEATURE_CATALOG.length+' '+t('features enabled','ميزات مفعلة')+'</p><p>'+t('Daily minutes','الدقائق يومياً')+': '+esc(p.daily_minutes===null?t('Unlimited','غير محدود'):p.daily_minutes)+'</p></article>').join('');
