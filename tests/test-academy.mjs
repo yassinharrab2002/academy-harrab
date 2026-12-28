@@ -74,6 +74,22 @@ await call('api/admin/v2/plans','o',{action:'restore',id:commercial.id,revision:
 assert.equal((await pool.query("SELECT count(*) n FROM records WHERE kind='plan'")).rows[0].n,legacyPlanCount)
 assert.equal((await pool.query('SELECT enabled FROM v2_access_config WHERE singleton')).rows[0].enabled,false)
 console.log('ACADEMY_V2_COMMERCIAL_DRAFT_ISOLATION_OK')
+await call('admin/v2/overview','s',null,403)
+assert.match(await call('admin/v2/overview','o'),/مركز تحكم المالك/)
+const directory=await call('api/admin/v2/students?q=s%40example.org','o')
+assert(directory.students.some(s=>s.id==='s'));assert(directory.students.every(s=>s.id!=='o'&&!('secret' in s)))
+const actualBefore=(await pool.query("SELECT plan,expires,request,blocked FROM users WHERE id='s'")).rows[0]
+const reviewDraft={action:'save',uid:'s',revision:0,profileKey:'plan:'+commercial.id,mode:'start_on_activation',reason:'Review student without assignment'}
+await call('api/admin/v2/enrollment-review','s',reviewDraft,403)
+const review=(await call('api/admin/v2/enrollment-review','o',reviewDraft)).data
+assert.deepEqual(review,{uid:'s',revision:1,state:'draft',activated:false})
+assert.deepEqual((await pool.query("SELECT plan,expires,request,blocked FROM users WHERE id='s'")).rows[0],actualBefore)
+await call('api/admin/v2/enrollment-review','o',reviewDraft,409)
+await call('api/admin/v2/enrollment-review','o',{action:'cancel',uid:'s',revision:1,reason:'Cancel review'})
+assert.equal((await pool.query("SELECT state FROM v2_enrollment_reviews WHERE uid='s'")).rows[0].state,'cancelled')
+assert.equal((await pool.query("SELECT enabled FROM v2_access_config WHERE singleton")).rows[0].enabled,false)
+console.log('ACADEMY_V2_ENROLLMENT_REVIEW_NO_SUBSCRIPTION_MUTATION_OK')
+
 
 // Regression coverage for the redesigned portal and reference center.
 for(const p of ['study','exams','roadmap','portfolio','library','reference?id=0','certificates','admin/analytics'])await call(p,'',null,302)

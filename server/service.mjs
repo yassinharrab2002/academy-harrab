@@ -3,6 +3,9 @@ import {readAccessFoundation,renderAccessFoundationBody,draftEditorScript} from 
 import {curriculumTrackChoices,saveDraftPolicy,DraftPolicyError} from './v2/draft-policy.mjs'
 import {saveCommercialDraft,listCommercialDrafts} from './v2/commercial-plans.mjs'
 import {renderCommercialPlans,commercialEditorScript} from './v2/commercial-ui.mjs'
+import {saveEnrollmentReview} from './v2/enrollment-review.mjs'
+import {readOwnerOverview,readStudentDirectory,readStudentReview} from './v2/owner-directory.mjs'
+import {renderOwnerOverview,renderStudentDirectory,renderStudentReview,enrollmentReviewScript} from './v2/owner-ui.mjs'
 import {harrabBrandSvg,academyBrand,workspaceMenu,renderHomeBody,renderPublicBody,decorateAcademyDocument,academyRedesignCSS} from './academy-design.mjs'
 import {ecosystemBar,ecosystemFooter,academyPathways,academyTechnology,academyPlatformCards,localPractice,practiceScript,academyEcosystemCSS} from './ecosystem-ui.mjs'
 import {randomBytes} from 'node:crypto'
@@ -90,11 +93,11 @@ function adminAnalyticsEnglish(days,stats){
 
 
 function adminOverview(users,plans,requests,blocked){
- return top+`<title>إدارة الأكاديمية | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><div class="tag">OWNER CONSOLE</div><h1>إدارة الأكاديمية</h1><p>نظرة عامة على المنصة وإدارة العمليات.</p><a class="btn primary" href="/admin">فتح أدوات الإدارة</a> <a class="btn" href="/admin/analytics">تحليلات الأكاديمية</a> <a class="btn" href="/admin/v2/access">الولوج والخطط 2.0</a></section><section><h2>مؤشرات المنصة</h2><div class="grid">${[['الطلاب',users],['الخطط النشطة',plans],['طلبات الاشتراك',requests],['الحسابات الموقوفة',blocked]].map(([label,value])=>'<article><h3>'+label+'</h3><strong>'+esc(value)+'</strong></article>').join('')}</div></section><section><h2>إدارة العمليات</h2><div class="grid"><article><h3>المحتوى والمناهج</h3><p>إدارة الدروس والوحدات والاختبارات.</p><a href="/admin">أدوات الإدارة</a></article><article><h3>الطلاب والاشتراكات</h3><p>مراجعة الطلبات وإدارة الحسابات.</p><a href="/admin">أدوات الإدارة</a></article><article><h3>الدعم والإعلانات</h3><p>متابعة الرسائل وطلبات المساعدة.</p><a href="/admin">أدوات الإدارة</a></article></div></section></main></body></html>`
+ return top+`<title>إدارة الأكاديمية | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><div class="tag">OWNER CONSOLE</div><h1>إدارة الأكاديمية</h1><p>نظرة عامة على المنصة وإدارة العمليات.</p><a class="btn primary" href="/admin">فتح أدوات الإدارة</a> <a class="btn" href="/admin/analytics">تحليلات الأكاديمية</a> <a class="btn" href="/admin/v2/access">الولوج والخطط 2.0</a> <a class="btn primary" href="/admin/v2/overview">مركز تحكم 2.0</a></section><section><h2>مؤشرات المنصة</h2><div class="grid">${[['الطلاب',users],['الخطط النشطة',plans],['طلبات الاشتراك',requests],['الحسابات الموقوفة',blocked]].map(([label,value])=>'<article><h3>'+label+'</h3><strong>'+esc(value)+'</strong></article>').join('')}</div></section><section><h2>إدارة العمليات</h2><div class="grid"><article><h3>المحتوى والمناهج</h3><p>إدارة الدروس والوحدات والاختبارات.</p><a href="/admin">أدوات الإدارة</a></article><article><h3>الطلاب والاشتراكات</h3><p>مراجعة الطلبات وإدارة الحسابات.</p><a href="/admin">أدوات الإدارة</a></article><article><h3>الدعم والإعلانات</h3><p>متابعة الرسائل وطلبات المساعدة.</p><a href="/admin">أدوات الإدارة</a></article></div></section></main></body></html>`
 }
 
 function adminOverviewEnglish(users,plans,requests,blocked){
- return top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">')+`<title>Academy administration | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><div class="tag">OWNER CONSOLE</div><h1>Academy administration</h1><p>Platform overview and operations.</p><a class="btn primary" href="/admin">Open admin tools</a> <a class="btn" href="/admin/analytics">Academy analytics</a> <a class="btn" href="/admin/v2/access">Access and plans 2.0</a></section><section><h2>Platform metrics</h2><div class="grid">${[['Students',users],['Active plans',plans],['Subscription requests',requests],['Suspended accounts',blocked]].map(([label,value])=>'<article><h3>'+label+'</h3><strong>'+esc(value)+'</strong></article>').join('')}</div></section><section><h2>Operations</h2><div class="grid"><article><h3>Content and curriculum</h3><p>Manage lessons, units and exams.</p><a href="/admin">Admin tools</a></article><article><h3>Students and subscriptions</h3><p>Review requests and manage accounts.</p><a href="/admin">Admin tools</a></article><article><h3>Support and announcements</h3><p>Review messages and support requests.</p><a href="/admin">Admin tools</a></article></div></section></main></body></html>`
+ return top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">')+`<title>Academy administration | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><div class="tag">OWNER CONSOLE</div><h1>Academy administration</h1><p>Platform overview and operations.</p><a class="btn primary" href="/admin">Open admin tools</a> <a class="btn" href="/admin/analytics">Academy analytics</a> <a class="btn" href="/admin/v2/access">Access and plans 2.0</a> <a class="btn primary" href="/admin/v2/overview">Owner control center 2.0</a></section><section><h2>Platform metrics</h2><div class="grid">${[['Students',users],['Active plans',plans],['Subscription requests',requests],['Suspended accounts',blocked]].map(([label,value])=>'<article><h3>'+label+'</h3><strong>'+esc(value)+'</strong></article>').join('')}</div></section><section><h2>Operations</h2><div class="grid"><article><h3>Content and curriculum</h3><p>Manage lessons, units and exams.</p><a href="/admin">Admin tools</a></article><article><h3>Students and subscriptions</h3><p>Review requests and manage accounts.</p><a href="/admin">Admin tools</a></article><article><h3>Support and announcements</h3><p>Review messages and support requests.</p><a href="/admin">Admin tools</a></article></div></section></main></body></html>`
 }
 
 
@@ -164,6 +167,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
+ if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
  if(path==='academy-sw.js')return send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate'||e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>new Response('<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Academy Harrab</title><h1>لا يوجد اتصال بالإنترنت</h1><p>أعد الاتصال لمتابعة التعلم بأمان.</p><a href=\"/\">إعادة المحاولة</a></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})))});",'text/javascript')
  if(path==='pwa.js')return send("if('serviceWorker' in navigator&&window.isSecureContext)window.addEventListener('load',()=>navigator.serviceWorker.register('/academy-sw.js').catch(()=>{}));",'text/javascript')
  if(path==='study-goal.js')return send("document.getElementById('studyGoal')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,b=form.querySelector('button'),status=document.getElementById('goalStatus');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/activity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'goal',item:'weekly',value:document.getElementById('goalMinutes').value})});if(!r.ok)throw Error();location.reload()}catch{status.textContent='تعذر حفظ الهدف';b.disabled=false}})",'text/javascript')
@@ -196,7 +200,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
@@ -216,6 +220,29 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(['admin/v2/overview','api/admin/v2/overview','admin/v2/students','api/admin/v2/students','admin/v2/student','api/admin/v2/student','api/admin/v2/enrollment-review'].includes(path)){
+ if(!admin)fail('للإدارة فقط',403)
+ try{
+  if(path==='api/admin/v2/enrollment-review'){
+   if(!post)fail('طريقة غير مقبولة',405)
+   return json({success:true,data:await saveEnrollmentReview(db,id,body,now)})
+  }
+  if(post)fail('طريقة غير مقبولة',405)
+  let snapshot,html
+  if(path.endsWith('/overview')){snapshot=await readOwnerOverview(db,id,day,now);html=()=>renderOwnerOverview(snapshot,locale)}
+  else if(path.endsWith('/students')){snapshot=await readStudentDirectory(db,id,day,url.searchParams);html=()=>renderStudentDirectory(snapshot,locale)}
+  else {
+   if(url.searchParams.getAll('id').length!==1||[...url.searchParams.keys()].some(k=>!['id','lang'].includes(k)))fail('طلب غير صالح',400)
+   snapshot=await readStudentReview(db,id,day,key)
+   const state=await q('SELECT enabled FROM v2_access_config WHERE singleton').first()
+   if(!state||typeof state.enabled!=='boolean')fail('التحكم غير متاح',503)
+   html=()=>renderStudentReview(snapshot,locale,state.enabled===false)
+  }
+  if(path.startsWith('api/'))return json(snapshot)
+  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+  return send(head+'<title>Academy 2.0 | Owner control center</title></head><body>'+nav(true)+'<main class="wrap portal">'+html()+'</main><script src="/academy-v2-enrollment.js" defer></script></body></html>')
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(path==='admin/v2/plans'||path==='api/admin/v2/plans'){
  if(!admin)fail('للإدارة فقط',403)
