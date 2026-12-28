@@ -1,0 +1,10 @@
+import {readdirSync,createReadStream} from 'node:fs';import {stat} from 'node:fs/promises';import {join} from 'node:path';import {fileURLToPath} from 'node:url';import {Readable} from 'node:stream';
+export const EDITOR_VERSION='0.58.0';
+const prefix='/academy-editor/'+EDITOR_VERSION+'/vs/';
+const root=fileURLToPath(new URL('../../node_modules/monaco-editor/min/vs/',import.meta.url));
+const mime=Object.freeze({js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',json:'application/json',woff2:'font/woff2',woff:'font/woff',ttf:'font/ttf',svg:'image/svg+xml'});
+// Inventory the pinned distribution only. Never accept arbitrary paths, maps or other node_modules files.
+let inventory=null;
+function files(){if(inventory)return inventory;const set=new Set();const walk=(dir,rel='')=>{for(const entry of readdirSync(dir,{withFileTypes:true})){const next=rel+entry.name;if(entry.isDirectory())walk(join(dir,entry.name),next+'/');else if(entry.isFile()&&Object.hasOwn(mime,entry.name.split('.').pop()))set.add(next)}};try{walk(root)}catch{}return inventory=set}
+export function editorAsset(path){if(!path.startsWith(prefix))return null;const relative=path.slice(prefix.length);if(!/^[A-Za-z0-9_./-]+$/.test(relative)||relative.split('/').some(x=>!x||x==='.'||x==='..'))return null;return files().has(relative)?relative:null}
+export async function serveEditorAsset(path,method){if(!path.startsWith('/academy-editor/'))return null;if(!['GET','HEAD'].includes(method))return new Response('',{status:405});const file=editorAsset(path);if(!file)return new Response('',{status:404});try{const location=join(root,file),info=await stat(location);if(!info.isFile()||info.size<1||info.size>12*1024*1024)return new Response('',{status:503});return new Response(method==='HEAD'?null:Readable.toWeb(createReadStream(location)),{headers:{'content-type':mime[file.split('.').pop()],'content-length':String(info.size),'cache-control':'public,max-age=31536000,immutable','x-content-type-options':'nosniff'}})}catch{return new Response('',{status:503})}}

@@ -14,7 +14,7 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
  function halt(message){
   active=false;epoch++;request++;clearTimeout(renewTimer);clearInterval(clockTimer);
   if(current)requested=current.id;current=null;busy=false;admin=false;deadline=0;
-  start.disabled=false;start.hidden=false;stop.hidden=true;workspace.hidden=true;clock.textContent='—';content.replaceChildren();heading.textContent='';list.replaceChildren();lessons=[];units=[];status.textContent=message||t('Session paused. Start again to continue.','توقفت الجلسة. ابدأ مجددًا للمتابعة.');
+  start.disabled=false;start.hidden=false;stop.hidden=true;workspace.hidden=true;root.dispatchEvent(new Event('academy:lesson-paused'));clock.textContent='—';content.replaceChildren();heading.textContent='';list.replaceChildren();lessons=[];units=[];status.textContent=message||t('Session paused. Start again to continue.','توقفت الجلسة. ابدأ مجددًا للمتابعة.');
  }
  function statusError(e){return e?.status===402?t('Study time unavailable. Review your account.','وقت الدراسة غير متاح. راجع حسابك.'):t('Session interrupted. Try starting again.','انقطعت الجلسة. حاول البدء مجددًا.')}
  function tick(){if(!active)return;if(document.hidden||now()-lastAction>300000){halt();return}
@@ -53,7 +53,7 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
   lastAction=now();const e=epoch,r=++request;busy=true;controls();status.textContent=t('Loading lesson…','جارٍ تحميل الدرس…');
   try{const l=await api('/api/v2/lesson?id='+encodeURIComponent(id)+'&lang='+(document.documentElement.lang==='en'?'en':'ar'));if(!active||e!==epoch||r!==request)return;if(!valid()){halt(t('Study lease expired. Start again.','انتهت جلسة الدراسة. ابدأ من جديد.'));return}
    if(l.id!==id)throw Error('lesson');current=metadata;requested=id;renderLesson(l);$('[data-reader-unit]').textContent=metadata.unitTitle;$('[data-reader-unit]').dir='auto';
-   workspace.hidden=false;renderList();if(focus){if(matchMedia('(max-width: 720px)').matches)setOutline(false);heading.focus()}status.textContent='';
+   workspace.hidden=false;renderList();root.dispatchEvent(new CustomEvent('academy:lesson-ready',{detail:{id:l.id,starter:l.starter,code:l.code}}));if(focus){if(matchMedia('(max-width: 720px)').matches)setOutline(false);heading.focus()}status.textContent='';
    try{await api('/api/v2/learning-progress',{action:'last',id});}catch{if(e===epoch)status.textContent=t('Lesson open; resume marker was not saved.','الدرس مفتوح، لم يتأكد حفظ موضع المتابعة.')}
   }catch(err){if(e===epoch)halt(statusError(err))}
   finally{if(e===epoch&&r===request){busy=false;controls()}}

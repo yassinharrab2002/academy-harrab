@@ -1,3 +1,7 @@
+import {ownChallengeStatus,recordChallengePractice,renderDailyChallenge,challengeCSS,challengeScript} from './product/challenges.mjs';
+import {renderLessonStudio,lessonStudioCSS,lessonStudioScript} from './product/lesson-studio.mjs';
+import {ownIDEWorkspace,saveIDEWorkspace} from './product/ide-storage.mjs';
+import {renderLocalIDE,ideScript,ideCSS} from './product/ide-ui.mjs';
 import {ownDeveloperProfile,saveDeveloperProfile,publicDeveloperProfile} from './product/developer-profile.mjs';
 import {renderPrivateCareer,renderPublicCareer,careerScript,careerCSS} from './product/developer-profile-ui.mjs';
 import {readLearnerInsights} from './product/learner-insights.mjs';
@@ -205,6 +209,12 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-product-dashboard.css')return send(productDashboardCSS,'text/css')
  if(path==='academy-career.css')return send(careerCSS,'text/css')
+ if(path==='academy-ide.css')return send(ideCSS,'text/css')
+ if(path==='academy-challenges.css')return send(challengeCSS,'text/css')
+ if(path==='academy-challenges.js')return send(challengeScript,'text/javascript')
+ if(path==='academy-lesson-studio.css')return send(lessonStudioCSS,'text/css')
+ if(path==='academy-lesson-studio.js')return send(lessonStudioScript,'text/javascript')
+ if(path==='academy-ide.js')return send(ideScript,'text/javascript')
  if(path==='academy-career.js')return send(careerScript,'text/javascript')
  if(path==='academy-studio.js')return send(studioScript,'text/javascript')
  if(path==='academy-studio-operations.js')return send(studioOperationsScript,'text/javascript')
@@ -278,7 +288,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  verifiedOwner=admin
@@ -309,6 +319,25 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(path==='api/product/challenge-practice'){
+  if(!post)fail('طريقة غير مقبولة',405);
+  try{return json(await recordChallengePractice(db,{actor:id,admin,day,now,active:runtime?.enabled===true},body))}
+  catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ if(path==='challenges'){
+  if(post)fail('طريقة غير مقبولة',405);
+  if(runtime?.enabled){try{await activeLabPolicy(db,id,null,now)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}
+  const state=await ownChallengeStatus(db,id,day),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+  return send(head+'<title>Academy | Daily Python challenge</title><link rel="stylesheet" href="/academy-challenges.css"><link rel="stylesheet" href="/academy-ide.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderDailyChallenge(state,locale,day)+'</main><script src="/academy-challenges.js" defer></script><script src="/academy-ide.js" defer></script></body></html>');
+ }
+ if(path==='api/product/ide-workspace'){
+  try{
+   const version=url.searchParams.get('version');
+   if(url.searchParams.getAll('version').length>1||[...url.searchParams.keys()].some(k=>k!=='version')||post&&version!==null)fail('طلب غير صالح',400);
+   const ctx={actor:id,admin,day,now,active:runtime?.enabled===true};
+   return post?json({success:true,data:await saveIDEWorkspace(db,ctx,body)}):json(await ownIDEWorkspace(db,ctx,version));
+  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(path==='api/product/profile'){
   try{if(post)return json({success:true,data:await saveDeveloperProfile(db,id,body,now)});return json(await ownDeveloperProfile(db,id))}
@@ -816,6 +845,13 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(u.until<=now||u.spent>limit)fail('انتهت حصتك اليومية',402)
  return json({remaining:limit-u.spent+u.until-now,seconds:u.until-now})
  }
+ if(path==='ide'){
+  if(post)fail('طريقة غير مقبولة',405);
+  // The new local IDE uses the same catalog/lab entitlement as the existing free lab.
+  let canSave=true;if(runtime?.enabled){try{canSave=(await activeLabPolicy(db,id,null,now)).canSave}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}
+  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+  return send(head+'<title>Academy | Python IDE</title><link rel="stylesheet" href="/academy-ide.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderLocalIDE(locale,canSave)+'</main><script src="/academy-ide.js" defer></script></body></html>');
+ }
  if(path==='lab'){
  if(post)fail('طريقة غير مقبولة',405)
  const project=url.searchParams.get('project')
@@ -830,7 +866,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const wanted=url.searchParams.get('lesson')
  if(wanted!==null&&(!/^[A-Za-z0-9_-]{1,90}$/.test(wanted)||url.searchParams.getAll('lesson').length!==1))fail('درس غير صالح')
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
- return send(head+'<title>Academy Harrab | Learning workspace</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-reader.css"></head><body>'+nav(true)+'<main class="wrap">'+renderLessonReader(locale,wanted,runtime?.enabled===true)+'</main><script src="/academy-v2-reader.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ let canPractice=true;if(runtime?.enabled){try{await activeLabPolicy(db,id,null,now)}catch(e){if(e instanceof DraftPolicyError)canPractice=false;else throw e}}
+ return send(head+'<title>Academy Harrab | Learning workspace</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-reader.css"><link rel="stylesheet" href="/academy-lesson-studio.css">'+(canPractice?'<link rel="stylesheet" href="/academy-ide.css">':'')+'</head><body>'+nav(true)+'<main class="wrap">'+renderLessonStudio(locale,wanted,runtime?.enabled===true,canPractice)+'</main><script src="/academy-v2-reader.js" defer></script><script src="/academy-lesson-studio.js" defer></script>'+(canPractice?'<script src="/academy-ide.js" defer></script>':'')+ecosystemFooter(locale)+'</body></html>')
  }
  if(['api/v2/study/notes','api/v2/study/note'].includes(path)){
  try{

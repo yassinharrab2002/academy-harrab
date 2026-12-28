@@ -1,0 +1,26 @@
+import {recordChallengePractice,dailyChallenge,ownChallengeStatus} from '../server/product/challenges.mjs';
+import assert from 'node:assert/strict';import {openDatabase,adapter} from '../server/database.mjs';import {serve} from '../server/service.mjs';import {ownIDEWorkspace,saveIDEWorkspace} from '../server/product/ide-storage.mjs';
+const url=process.env.TEST_DATABASE_URL;if(!url||new URL(url).pathname!=='/academy_test_ide')throw Error('Refusing non-isolated Academy IDE database');
+const pool=await openDatabase(url,process.env.TEST_BOOTSTRAP_URL),db=adapter(pool),now=1798000000,day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Africa/Casablanca'}).format(now*1000);
+const ctx=actor=>({actor,now,day,admin:false,active:false}),body=code=>[{name:'main.py',code},{name:'utils.py',code:'def f(): return 1'}],origin='https://academy.harrab-cloud.space';
+try{
+ for(const id of ['test-ide-a','test-ide-b'])await pool.query('INSERT INTO users(id,email,joined) VALUES($1,$2,$3)',[id,id+'@example.invalid',now]);
+ const a='test-ide-a',b='test-ide-b',identity={userId:a,email:a+'@example.invalid'};
+ const request=(path,user,method='GET',payload,requestOrigin=origin)=>serve(new Request(origin+path,{method,headers:method==='POST'?{'content-type':'application/json',origin:requestOrigin}:{},...(method==='POST'?{body:JSON.stringify(payload)}:{})}),db,user,now);
+ assert.equal((await request('/ide',null)).status,302);assert.equal((await request('/api/product/ide-workspace',null)).status,401);assert.equal((await request('/api/product/ide-workspace',identity,'POST',{revision:0,files:body('a')},'https://foreign.invalid')).status,403);
+ await assert.rejects(saveIDEWorkspace(db,ctx(a),{revision:0,files:body('a')}),/STUDY_SESSION_REQUIRED/);
+ for(const uid of [a,b])await pool.query('INSERT INTO usage(uid,day,spent,until) VALUES($1,$2,15,$3)',[uid,day,now+15]);
+ assert.equal((await ownIDEWorkspace(db,ctx(a))).revision,0);
+ const challenge=dailyChallenge(day);assert.equal((await ownChallengeStatus(db,a,day)).recorded,false);await assert.rejects(recordChallengePractice(db,ctx(a),{id:'wrong'}),/INVALID_CHALLENGE/);await recordChallengePractice(db,ctx(a),{id:challenge.id});assert.equal((await ownChallengeStatus(db,a,day)).recorded,true);assert.equal((await ownChallengeStatus(db,b,day)).recorded,false);
+ let r=await saveIDEWorkspace(db,ctx(a),{revision:0,files:body('FIRST')});assert.equal(r.revision,1);
+ assert.equal((await ownIDEWorkspace(db,ctx(b))).files,null);await assert.rejects(ownIDEWorkspace(db,ctx(b),'1'),/WORKSPACE_VERSION_NOT_FOUND/);
+ await assert.rejects(saveIDEWorkspace(db,ctx(a),{revision:0,files:body('STALE')}),/WORKSPACE_CHANGED/);
+ assert.equal((await saveIDEWorkspace(db,ctx(a),{revision:1,files:body('FIRST')})).revision,1);
+ for(let i=2;i<=7;i++){r=await saveIDEWorkspace(db,ctx(a),{revision:i-1,files:body('VERSION'+i)});assert.equal(r.revision,i)}
+ assert.deepEqual(r.history.map(x=>x.revision),[7,6,5,4,3]);await assert.rejects(ownIDEWorkspace(db,ctx(a),'1'),/WORKSPACE_VERSION_NOT_FOUND/);
+ assert.equal((await ownIDEWorkspace(db,ctx(a),'3')).files.find(x=>x.name==='main.py').code,'VERSION3');
+ const restored=await saveIDEWorkspace(db,ctx(a),{revision:7,files:(await ownIDEWorkspace(db,ctx(a),'3')).files});assert.equal(restored.revision,8);
+ await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[a]);await assert.rejects(ownIDEWorkspace(db,ctx(a)),/ACCOUNT_UNAVAILABLE/);
+ assert.equal((await ownIDEWorkspace(db,ctx(b))).revision,0);
+ console.log('ACADEMY_IDE_REAL_POSTGRES_ISOLATION_HISTORY_LEASE_OK');
+}finally{await pool.end()}

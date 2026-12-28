@@ -1,3 +1,5 @@
+import {editorAsset,serveEditorAsset} from './product/ide-assets.mjs';
+import {IDE_FRAME,ideCsp,serveIdeFrame} from './product/ide-runtime.mjs';
 import {fontFile,serveFont} from './product/fonts.mjs';
 import http from 'node:http'
 import {Readable} from 'node:stream'
@@ -31,6 +33,8 @@ async function boot(){
  const url=new URL(input.url,origin)
  if(url.origin!==origin)return new Response('',{status:400})
  const font=await serveFont(url.pathname,input.method);if(font)return font
+ const editor=await serveEditorAsset(url.pathname,input.method);if(editor)return editor
+ const ideFrame=serveIdeFrame(url.pathname,input.method,origin);if(ideFrame)return ideFrame
  const runtime=await serveRuntime(url.pathname,input.method,origin)
  if(runtime)return runtime
  if(url.pathname==='/healthz'){
@@ -66,7 +70,7 @@ async function boot(){
  const r=await route(input)
  const headers=Object.fromEntries(r.headers)
  const responsePath=new URL(input.url,origin).pathname
- const staticRuntime=(runtimeFile(responsePath)!==null||fontFile(responsePath)!==null)&&r.status===200
+ const staticRuntime=(runtimeFile(responsePath)!==null||fontFile(responsePath)!==null||editorAsset(responsePath)!==null)&&r.status===200
  if(!staticRuntime)headers['cache-control']='private, no-store'
  headers['x-content-type-options']='nosniff'
  headers['referrer-policy']='same-origin'
@@ -74,13 +78,14 @@ async function boot(){
  headers['content-security-policy']=input.url.split('?')[0]==='/worker.js'?
  "default-src 'none'; script-src https://cdn.jsdelivr.net 'unsafe-eval' 'wasm-unsafe-eval'; connect-src https://cdn.jsdelivr.net":
  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
- const sandboxCsp=runtimeCsp(responsePath,origin)
+ const sandboxCsp=runtimeCsp(responsePath,origin)||ideCsp(responsePath,origin)
  if(sandboxCsp){headers['content-security-policy']=sandboxCsp;headers['referrer-policy']='no-referrer';delete headers['x-frame-options']}
  if(responsePath==='/lab')headers['content-security-policy']+='; frame-src '+origin+FRAME_PATH
+ if(responsePath==='/ide'||responsePath==='/learn'||responsePath==='/challenges')headers['content-security-policy']=headers['content-security-policy'].replace("font-src 'self'","font-src 'self' data:")+'; frame-src '+origin+IDE_FRAME
  if(!['/','/robots.txt','/sitemap.xml','/hero.svg','/courses','/about','/practice'].includes(input.url.split('?')[0]))headers['x-robots-tag']='noindex'
  if(staticRuntime){res.writeHead(r.status,headers);if(input.method==='HEAD'||!r.body){res.end();return}await pipeline(Readable.fromWeb(r.body),res);return}
  let bytes=Buffer.from(await r.arrayBuffer())
- if(responsePath!==FRAME_PATH&&(headers['content-type']||'').startsWith('text/html')){
+ if(responsePath!==FRAME_PATH&&responsePath!==IDE_FRAME&&(headers['content-type']||'').startsWith('text/html')){
   const path=input.url.split('?')[0]
   const locale=localeOf(new Request(new URL(input.url,origin),{headers:{cookie:input.headers.cookie||''}}))
   bytes=Buffer.from(decorateAcademyDocument(bytes.toString('utf8'),path,{locale,status:r.status}))
