@@ -1,0 +1,77 @@
+const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const words=locale=>(en,ar)=>locale==='en'?en:ar;
+const button=(href,label,primary=false)=>'<a class="hc-learn-btn'+(primary?' primary':'')+'" href="'+href+'">'+esc(label)+'</a>';
+const progress=(value,max,label)=>'<progress value="'+esc(value)+'" max="'+esc(max||1)+'" aria-label="'+esc(label)+'"></progress>';
+const time=(seconds,t)=>Math.floor(seconds/60)+' '+t('min','دقيقة');
+const unitTitle=(u,t)=>u.title||t('Unit '+(u.index+1),'الوحدة '+(u.index+1));
+export function renderStudentDashboard(m,locale){
+ const t=words(locale),next=m.next,hasTime=m.admin||m.daily.remainingSeconds>0;
+ const actions=hasTime?button('/learn',t('Open learning workspace','افتح مساحة التعلم'),true):button('/account',t('Review study allowance','راجع وقت الدراسة'),true);
+ const max=Math.max(60,...m.week.map(d=>d.seconds));
+ return '<div class="hc-learning" data-learning-dashboard><section class="hc-learn-hero"><div><span class="hc-learn-eyebrow">HARRAB CLOUD ACADEMY · PYTHON</span><h1>'+t('Learn. Practise. Progress.','تعلّم. طبّق. تقدّم.')+'</h1><p>'+t('Your personal study workspace, built around your actual curriculum and progress.','مساحة دراستك الشخصية المبنية على منهجك وتقدمك الفعلي.')+'</p><div class="hc-learn-actions">'+actions+button('/roadmap',t('View learning path','خارطة التعلم'))+'</div></div><div class="hc-learn-hero-stat"><span>'+t('Recorded lesson progress','تقدم الدروس المسجل')+'</span><strong>'+m.percent+'%</strong>'+progress(m.completed,m.total,t('Completed lessons','الدروس المكتملة'))+'<span>'+m.completed+' / '+m.total+' '+t('lessons','درسًا')+'</span></div></section><div class="hc-learn-metrics"><article><span>'+t('Lessons completed','الدروس المكتملة')+'</span><strong>'+m.completed+' / '+m.total+'</strong></article><article><span>'+t('Units completed','الوحدات المكتملة')+'</span><strong>'+m.completeUnits+' / '+m.units.length+'</strong></article><article><span>'+t('Practice recorded','التمارين المسجلة')+'</span><strong>'+m.practiced+'</strong></article><article><span>'+t('Units passed in exams','الوحدات المجتازة في الاختبارات')+'</span><strong>'+m.assessment.passedUnits+'</strong></article></div><div class="hc-learn-main-grid"><section class="hc-learn-panel"><span class="hc-learn-eyebrow">'+t('CONTINUE YOUR PATH','تابع مسارك')+'</span><h2>'+ (next?t('Suggested next lesson','الدرس التالي المقترح'):t('Review your learning path','راجع مسار التعلم'))+'</h2>'+(next?'<p class="hc-learn-unit-label">'+esc(unitTitle({title:next.unitTitle,index:next.unit},t))+'</p><h3>'+esc(next.title)+'</h3><p>'+t('Open the existing workspace to continue studying.','افتح مساحة التعلم لمتابعة الدراسة.')+'</p>':'<p>'+t('No unfinished visible lesson is currently recorded.','لا يوجد درس ظاهر غير مكتمل في سجلك حاليًا.')+'</p>')+'<div class="hc-learn-actions">'+actions+button('/library',t('Reference library','مكتبة المراجع'))+'</div></section><section class="hc-learn-panel"><h2>'+t('Study allowance today','وقت الدراسة اليوم')+'</h2><p class="hc-learn-unit-label">'+esc(m.plan??t('Free account','حساب مجاني'))+'</p><strong class="hc-learn-number">'+(m.admin?t('Unlimited','غير محدود'):time(m.daily.remainingSeconds,t))+'</strong>'+(m.admin?'':progress(Math.min(m.daily.spentSeconds,m.daily.limitSeconds),m.daily.limitSeconds,t('Allocated study time used','وقت الدراسة المخصص المستهلك')))+'<p>'+t('Allocated time remaining; measured by the existing study timer.','الوقت المخصص المتبقي حسب عدّاد الدراسة الحالي.')+'</p>'+button('/account',t('Account and plan','الحساب والخطة'))+'</section></div><section class="hc-learn-panel"><div class="hc-learn-section-head"><div><h2>'+t('Last seven days','آخر سبعة أيام')+'</h2><p>'+esc(m.weekMinutes)+' '+t('minutes allocated','دقيقة دراسة مخصصة')+'</p></div>'+button('/study',t('Study hub & goals','مركز الدراسة والأهداف'))+'</div><div class="hc-learn-week">'+m.week.map(d=>'<div><span>'+esc(d.day.slice(5))+'</span>'+progress(d.seconds,max,t('Study time','وقت الدراسة'))+'<small>'+time(d.seconds,t)+'</small></div>').join('')+'</div>'+(m.goal?'<p>'+t('Personal study goal','هدف الدراسة الشخصي')+': '+esc(m.weekMinutes)+' / '+esc(m.goal)+' '+t('min','دقيقة')+'</p>'+progress(Math.min(m.weekMinutes,m.goal),m.goal,t('Personal study goal','هدف الدراسة الشخصي')):'<p>'+t('Set a personal study goal in Study hub.','حدد هدفًا شخصيًا في مركز الدراسة.')+'</p>')+'</section><section class="hc-learn-panel"><h2>'+t('Your learning tools','أدوات التعلم')+'</h2><div class="hc-learn-tool-grid">'+[['/practice',t('Practice','التدريب'),t('Local examples','أمثلة محلية')],['/portfolio',t('Projects','المشاريع'),t('Code drafts & projects','المسودات والمشاريع')],['/exams',t('Assessments','الاختبارات'),t('Actual results','نتائجك الفعلية')],['/certificates',t('Certificates','الشهادات'),t('Completion eligibility','شروط الإتمام')],['/study',t('Study hub','مركز الدراسة'),t('Notes and goals','الملاحظات والأهداف')],['/help',t('Get help','المساعدة'),t('Ask about a lesson','اطرح سؤالًا حول درس')]].map(([href,h,desc])=>'<a class="hc-learn-tool" href="'+href+'"><strong>'+esc(h)+'</strong><span>'+esc(desc)+'</span><span aria-hidden="true">↗</span></a>').join('')+'</div></section><p class="hc-learn-disclaimer">'+t('Lesson completion records reflect personal progress, not verified examination results.','إكمال الدروس يعكس تقدمك الشخصي وليس نتيجة اختبار موثّقة.')+'</p>'+(m.admin?'<p>'+button('/admin/v2/overview',t('Owner control center','مركز تحكم المالك'))+'</p>':'')+'</div>';
+}
+export function renderLearningRoadmap(m,locale){
+ const t=words(locale);
+ const flag=s=>({complete:t('Completed','مكتمل'),in_progress:t('In progress','قيد الدراسة'),not_started:t('Not started','لم يبدأ')})[s];
+ return '<div class="hc-learning" data-learning-roadmap><section class="hc-learn-hero"><div><span class="hc-learn-eyebrow">HARRAB CLOUD ACADEMY · PYTHON</span><h1>'+t('Your learning path','مسارك التعليمي')+'</h1><p>'+t('Explore real units in source order, see your progress and find the next topic.','استكشف الوحدات الفعلية بترتيبها الأصلي، وتابع تقدمك واعثر على الدرس التالي.')+'</p>'+button('/learn',t('Open learning workspace','افتح مساحة التعلم'),true)+'</div><div class="hc-learn-hero-stat"><strong>'+m.percent+'%</strong>'+progress(m.completed,m.total,t('Lesson progress','تقدم الدروس'))+'<span>'+m.completed+' / '+m.total+'</span></div></section><section class="hc-learn-panel"><div class="hc-learn-filter"><label>'+t('Search units or lesson titles','ابحث عن وحدة أو عنوان درس')+'<input data-roadmap-search type="search" maxlength="100" placeholder="'+t('e.g. loops','مثال: الحلقات')+'"></label><label>'+t('Progress filter','فلترة حسب التقدم')+'<select data-roadmap-filter><option value="all">'+t('All units','كل الوحدات')+'</option><option value="in_progress">'+flag('in_progress')+'</option><option value="not_started">'+flag('not_started')+'</option><option value="complete">'+flag('complete')+'</option></select></label></div><p role="status" data-roadmap-count>'+m.units.length+' '+t('units','وحدة')+'</p><ol class="hc-learn-path">'+m.units.map(u=>'<li data-roadmap-unit data-status="'+u.status+'"><details'+(m.next?.unit===u.index?' open':'')+'><summary><span class="hc-learn-step">'+(u.index+1)+'</span><span class="hc-learn-unit-name"><strong>'+esc(unitTitle(u,t))+'</strong><small>'+u.completed+' / '+u.lessons.length+' · '+esc(flag(u.status))+'</small>'+progress(u.completed,u.lessons.length,t('Unit completion','تقدم الوحدة'))+'</span></summary><ul>'+u.lessons.map(l=>'<li><span class="hc-learn-lesson-state" aria-label="'+(l.done?t('Completed','مكتمل'):t('Remaining','متبقٍ'))+'">'+(l.done?'✓':'○')+'</span><span>'+esc(l.title)+'</span></li>').join('')+'</ul></details></li>').join('')+'</ol></section></div>';
+}
+export const learningRoadmapScript=`document.querySelectorAll('[data-learning-roadmap]').forEach(root=>{
+ const search=root.querySelector('[data-roadmap-search]'),filter=root.querySelector('[data-roadmap-filter]'),count=root.querySelector('[data-roadmap-count]'),units=[...root.querySelectorAll('[data-roadmap-unit]')];
+ const normalize=x=>x.normalize('NFKC').toLocaleLowerCase().trim();
+ function update(){const q=normalize(search.value),f=filter.value;let n=0;for(const u of units){const shown=(f==='all'||u.dataset.status===f)&&(!q||normalize(u.textContent).includes(q));u.hidden=!shown;if(shown){n++;if(q)u.querySelector('details').open=true}}
+ count.textContent=n+(document.documentElement.lang==='en'?' units':' وحدة')}
+ search.addEventListener('input',update);filter.addEventListener('change',update);
+});`;
+export const studentLearningCSS=`
+.hc-learning{display:grid;gap:1rem;min-width:0;color:var(--hc-text,var(--hc-ui-ink,#071a31))}
+.hc-learning h1,.hc-learning h2,.hc-learning h3{margin:0 0 .45rem;line-height:1.25}
+.hc-learning p{margin:.45rem 0;line-height:1.65}
+.hc-learning section{margin:0}
+.hc-learn-hero{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(180px,.75fr);gap:1.4rem;align-items:center;padding:clamp(1.15rem,3vw,2.5rem);border-radius:1.5rem;color:#f7fbff;background:linear-gradient(125deg,#082447,#0b517f);border:1px solid #2f7199}
+.hc-learn-hero h1{font-size:clamp(1.85rem,4.5vw,3.25rem);letter-spacing:-.035em;color:inherit}
+.hc-learn-hero p{color:#d9eafb}
+.hc-learn-eyebrow{font-size:.75rem;font-weight:800;letter-spacing:.055em;color:inherit;opacity:.83;display:block;margin-bottom:.5rem}
+.hc-learn-hero-stat{display:grid;gap:.6rem;padding:1.2rem;background:#ffffff12;border:1px solid #ffffff38;border-radius:1rem}
+.hc-learn-hero-stat strong{font-size:clamp(2rem,5vw,3.75rem);line-height:1}
+.hc-learning progress{display:block;inline-size:100%;block-size:.65rem;accent-color:#0c81bc;border:0;border-radius:999px;overflow:hidden}
+.hc-learn-hero progress{accent-color:#7ad2ff}
+.hc-learn-actions{display:flex;flex-wrap:wrap;gap:.65rem;margin-top:1rem}
+.hc-learn-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;text-decoration:none;padding:.55rem 1rem;border:1px solid var(--hc-border,#dce5ed);border-radius:.7rem;font-weight:700;color:var(--hc-ui-action,#075d99);background:var(--hc-card,#fff)}
+.hc-learn-btn.primary{background:var(--hc-ui-action,#075d99);border-color:transparent;color:#fff}
+.hc-learn-hero .hc-learn-btn.primary{color:#0b2847;background:#fff}.hc-learn-hero .hc-learn-btn:not(.primary){border-color:#ffffff60;background:transparent;color:#fff}
+.hc-learn-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}
+.hc-learn-metrics article,.hc-learn-panel{background:var(--hc-card,#fff);border:1px solid var(--hc-border,#dce5ed);border-radius:1.1rem;padding:clamp(.9rem,2vw,1.4rem);box-shadow:none;min-width:0}
+.hc-learn-metrics article{display:grid;gap:.5rem}.hc-learn-metrics span,.hc-learn-unit-label,.hc-learn-disclaimer{font-size:.85rem;color:var(--hc-muted,#475569)}
+.hc-learn-metrics strong,.hc-learn-number{font-size:clamp(1.25rem,3vw,2rem);font-variant-numeric:tabular-nums}
+.hc-learn-main-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:1rem}
+.hc-learn-section-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.hc-learn-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.6rem;margin:1.1rem 0}
+.hc-learn-week div{display:grid;gap:.45rem;font-size:.78rem}.hc-learn-week small{color:var(--hc-muted,#475569)}
+.hc-learn-tool-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem}
+.hc-learn-tool{position:relative;padding:1rem;min-height:84px;display:grid;gap:.4rem;border:1px solid var(--hc-border,#dce5ed);border-radius:.8rem;text-decoration:none;color:inherit;background:var(--hc-soft,#f3f8fc)}
+.hc-learn-tool span:nth-child(2){font-size:.82rem;color:var(--hc-muted,#475569)}
+.hc-learn-tool span:last-child{position:absolute;inset-inline-end:.8rem;inset-block-start:.65rem;color:var(--hc-ui-action,#075d99)}
+.hc-learn-filter{display:grid;grid-template-columns:2fr 1fr;gap:1rem}
+.hc-learn-filter label{display:grid;gap:.4rem;font-weight:700}
+.hc-learn-filter input,.hc-learn-filter select{width:100%;min-height:44px;padding:.55rem .7rem;border:1px solid var(--hc-border,#dce5ed);border-radius:.65rem;background:var(--hc-card,#fff);color:inherit}
+.hc-learn-path{padding:0;list-style:none;display:grid;gap:.65rem;margin:1rem 0 0}
+.hc-learn-path>li{border:1px solid var(--hc-border,#dce5ed);border-radius:.9rem;background:var(--hc-soft,#f3f8fc)}
+.hc-learn-path>li[hidden]{display:none!important}
+.hc-learn-path summary{display:flex;align-items:center;gap:.9rem;cursor:pointer;padding:1rem;min-height:64px;list-style:none}
+.hc-learn-path summary::-webkit-details-marker{display:none}.hc-learn-path summary::after{content:'+';font-size:1.2rem;margin-inline-start:auto}
+.hc-learn-path details[open] summary::after{content:'−'}
+.hc-learn-step{flex:0 0 2.5rem;height:2.5rem;border-radius:50%;display:grid;place-items:center;background:var(--hc-blue-soft,#eaf4fc);color:var(--hc-ui-action,#075d99);font-weight:800}
+.hc-learn-unit-name{min-width:0;flex:1;display:grid;gap:.35rem}.hc-learn-unit-name small{color:var(--hc-muted,#475569)}
+.hc-learn-path details ul{list-style:none;padding:.2rem 1rem 1rem;margin:0;display:grid;gap:.3rem}
+.hc-learn-path details li{display:flex;gap:.6rem;padding:.65rem .5rem;border-top:1px solid var(--hc-border,#dce5ed)}
+.hc-learn-lesson-state{color:var(--hc-ui-action,#075d99);font-weight:800}
+.hc-learning :focus-visible{outline:3px solid #3296d1;outline-offset:3px}
+html[data-hc-academy] .portal .hc-learning section{margin:0}
+html[data-hc-academy] .portal .hc-learning .hc-learn-hero h1{color:#f7fbff;line-height:1.2;letter-spacing:-.035em}
+html[data-hc-academy] .portal .hc-learning .hc-learn-hero p{color:#d9eafb}
+html[data-hc-academy] .portal .hc-learning .hc-learn-hero progress{accent-color:#7ad2ff}
+html[data-hc-academy] .portal .hc-learning .hc-learn-path details{padding:0;background:transparent;border:0;box-shadow:none}
+html[data-hc-academy] .portal .hc-learning progress{margin:.25rem 0}
+@media(max-width:700px){.hc-learn-hero,.hc-learn-main-grid,.hc-learn-filter{grid-template-columns:1fr}.hc-learn-metrics,.hc-learn-tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hc-learn-week{grid-template-columns:repeat(4,minmax(0,1fr))}.hc-learn-hero-stat{padding:.9rem}.hc-learn-actions .hc-learn-btn{flex:1 1 auto}}
+@media(max-width:360px){.hc-learn-tool-grid{grid-template-columns:1fr}.hc-learn-week{grid-template-columns:repeat(3,minmax(0,1fr))}}
+`;

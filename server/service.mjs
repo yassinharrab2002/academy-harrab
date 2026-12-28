@@ -1,3 +1,5 @@
+import {readLearningModel} from './v2/student-learning.mjs'
+import {renderStudentDashboard,renderLearningRoadmap,learningRoadmapScript,studentLearningCSS} from './v2/student-learning-ui.mjs'
 import {curriculumImport} from './v2/curriculum-import.mjs'
 import {renderCurriculumImport,curriculumImportScript} from './v2/curriculum-import-ui.mjs'
 import {nativeTrackChoices,reviewRelease} from './v2/release-candidate.mjs'
@@ -177,6 +179,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
+ if(path==='academy-v2-learning.css')return send(studentLearningCSS,'text/css')
+ if(path==='academy-v2-roadmap.js')return send(learningRoadmapScript,'text/javascript')
  if(path==='academy-v2-import.js')return send(curriculumImportScript,'text/javascript')
  if(path==='academy-v2-release.js')return send(releaseReviewScript,'text/javascript')
  if(path==='academy-v2-platform-settings.js')return send(platformSettingsScript,'text/javascript')
@@ -447,7 +451,13 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='reference'){if(!/^[0-9]+$/.test(key||'')||!referenceTopics[Number(key)])fail('موضوع غير موجود',404);return send(referencePage(Number(key),true,await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))}
  if(path==='library')return send(library(await titles(),url.searchParams.get('q')||'',await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))
  if(path==='portfolio')return send(portfolio(await history(),await rows('SELECT item,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC',id)))
- if(path==='roadmap')return send(roadmap(await titles(),await history()))
+ if(path==='dashboard'||path==='roadmap'){
+ if(post)fail('طريقة غير مقبولة',405)
+ const state=await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0})
+ const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ const body=path==='dashboard'?renderStudentDashboard(state,locale):renderLearningRoadmap(state,locale)
+ return send(head+'<title>Academy Harrab | '+(path==='dashboard'?'Learning dashboard':'Learning path')+'</title><link rel="stylesheet" href="/academy-v2-learning.css"></head><body>'+nav(true)+'<main class="wrap portal">'+body+'</main>'+(path==='roadmap'?'<script src="/academy-v2-roadmap.js" defer></script>':'')+ecosystemFooter(locale)+'</body></html>')
+ }
  if(path==='admin/certificates/revoke'&&post){
  if(!admin)fail('للإدارة فقط',403)
  const token=body.token
@@ -500,7 +510,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='exams')return send(examCenter(await rows('SELECT unit,attempt,stamp,score,threshold FROM attempts WHERE uid=? ORDER BY stamp DESC,attempt DESC',id)))
  if(path==='study')return send(studyPage(await titles(),await history(),await week(false),await rows('SELECT item,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC',id)))
  if(path==='settings'){const sessions=await q('SELECT count(*) AS n FROM sessions WHERE uid=? AND expires>extract(epoch from now())',id).first();return send((locale==='en'?settingsPageEnglish:settingsPage)(email,admin,plan,user.joined,sessions.n,new URL(req.url).searchParams.get('password')==='changed'))}
- if(path==='dashboard'){const names=await titles();return send((locale==='en'?dashboardEnglish:dashboard)(email,admin,limit,(await used())?.spent||0,(await history()).filter(x=>names.has(x.item)),names.size))}
+
  if(path==='api/profile'){
  const names=await titles(),activity=(await history()).filter(r=>['goal','passed'].includes(r.kind)||names.has(r.kind==='last'?r.value:r.item))
  const titleMap=Object.fromEntries(activity.map(r=>r.kind==='last'?r.value:r.item).filter(k=>names.has(k)).map(k=>[k,names.get(k)]))
