@@ -1,4 +1,7 @@
 import http from 'node:http'
+import {Readable} from 'node:stream'
+import {pipeline} from 'node:stream/promises'
+import {serveRuntime,runtimeFile,runtimeCsp,FRAME_PATH} from './v2/lab-runtime.mjs'
 import {auth,identity,setupOwner,revokeOtherSessions,changePassword,recovery,totpSettings} from './auth.mjs'
 import {openDatabase,adapter} from './database.mjs'
 import {serve} from './service.mjs'
@@ -26,6 +29,8 @@ async function boot(){
  if(!input.url.startsWith('/')||input.url.startsWith('//'))return new Response('',{status:400})
  const url=new URL(input.url,origin)
  if(url.origin!==origin)return new Response('',{status:400})
+ const runtime=await serveRuntime(url.pathname,input.method,origin)
+ if(runtime)return runtime
  if(url.pathname==='/healthz'){
  await pool.query('SELECT 1 FROM academy.schema_history LIMIT 1')
  return Response.json({ok:true})
@@ -58,22 +63,28 @@ async function boot(){
  try{
  const r=await route(input)
  const headers=Object.fromEntries(r.headers)
- headers['cache-control']='private, no-store'
+ const responsePath=new URL(input.url,origin).pathname
+ const staticRuntime=runtimeFile(responsePath)!==null&&r.status===200
+ if(!staticRuntime)headers['cache-control']='private, no-store'
  headers['x-content-type-options']='nosniff'
  headers['referrer-policy']='same-origin'
  headers['x-frame-options']='DENY'
  headers['content-security-policy']=input.url.split('?')[0]==='/worker.js'?
  "default-src 'none'; script-src https://cdn.jsdelivr.net 'unsafe-eval' 'wasm-unsafe-eval'; connect-src https://cdn.jsdelivr.net":
  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
+ const sandboxCsp=runtimeCsp(responsePath,origin)
+ if(sandboxCsp){headers['content-security-policy']=sandboxCsp;headers['referrer-policy']='no-referrer';delete headers['x-frame-options']}
+ if(responsePath==='/lab')headers['content-security-policy']+='; frame-src '+origin+FRAME_PATH
  if(!['/','/robots.txt','/sitemap.xml','/hero.svg','/courses','/about','/practice'].includes(input.url.split('?')[0]))headers['x-robots-tag']='noindex'
+ if(staticRuntime){res.writeHead(r.status,headers);if(input.method==='HEAD'||!r.body){res.end();return}await pipeline(Readable.fromWeb(r.body),res);return}
  let bytes=Buffer.from(await r.arrayBuffer())
- if((headers['content-type']||'').startsWith('text/html')){
+ if(responsePath!==FRAME_PATH&&(headers['content-type']||'').startsWith('text/html')){
   const path=input.url.split('?')[0]
   const locale=localeOf(new Request(new URL(input.url,origin),{headers:{cookie:input.headers.cookie||''}}))
   bytes=Buffer.from(decorateAcademyDocument(bytes.toString('utf8'),path,{locale,status:r.status}))
  }
  res.writeHead(r.status,headers);res.end(input.method==='HEAD'?undefined:bytes)
- }catch(e){console.error('Request failed:',e.code||e.name);res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}
+ }catch(e){console.error('Request failed:',e.code||e.name);if(res.headersSent){res.destroy();return}res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}
  })
  server.requestTimeout=30000
  server.listen(port,env.BIND_ADDRESS||'0.0.0.0',()=>console.log('academy ready on port',port))

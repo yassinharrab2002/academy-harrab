@@ -1,3 +1,4 @@
+import {renderPythonLab,pythonLabScript,pythonLabCSS} from './v2/lab-ui.mjs'
 import {validateLessonId,projectLesson,readerCatalog,validateReaderProgress} from './v2/lesson-reader.mjs'
 import {renderLessonReader,lessonReaderScript,lessonReaderCSS} from './v2/lesson-reader-ui.mjs'
 import {readLearningModel} from './v2/student-learning.mjs'
@@ -181,6 +182,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
+ if(path==='academy-v2-lab.js')return send(pythonLabScript,'text/javascript')
+ if(path==='academy-v2-lab.css')return send(pythonLabCSS,'text/css')
  if(path==='academy-v2-reader.css')return send(lessonReaderCSS,'text/css')
  if(path==='academy-v2-reader.js')return send(lessonReaderScript,'text/javascript')
  if(path==='academy-v2-learning.css')return send(studentLearningCSS,'text/css')
@@ -221,7 +224,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','lab','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
@@ -648,6 +651,11 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  WHERE usage.until<=? AND usage.spent+15<=? RETURNING *`,id,day,now+15,now,limit).first()||await used()
  if(u.until<=now||u.spent>limit)fail('انتهت حصتك اليومية',402)
  return json({remaining:limit-u.spent+u.until-now,seconds:u.until-now})
+ }
+ if(path==='lab'){
+ if(post)fail('طريقة غير مقبولة',405)
+ const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ return send(head+'<title>Academy Harrab | Python Lab</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-lab.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderPythonLab(locale)+'</main><script src="/academy-v2-lab.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
  }
  if(path==='learn'){
  if(post)fail('طريقة غير مقبولة',405)
