@@ -39,8 +39,8 @@ test('the service wires local routes and keeps actual learning/authentication ro
  assert.match(service,/path==='practice'\)/);
  assert.match(service,/path==='practice\.js'/);
  assert.match(service,/path==='learn'/);
- assert.match(service,/renderHomeBody\(cfg,plans,logged,C\.parts,locale\)/);
- assert.match(service,/renderPublicBody\(path,logged,C\.parts,locale\)/);
+ assert.match(service,/renderHomeBody\(cfg,plans,logged,C\.parts,locale,bilingualCourse\)/);
+ assert.match(service,/renderPublicBody\(path,logged,C\.parts,locale,bilingualCourse\)/);
  assert.match(service,/const login='\/login'/);
 });
 
@@ -56,10 +56,18 @@ test('actual service public routes work against synthetic lesson metadata and a 
   const root='https://academy.harrab-cloud.space';
   for(const locale of ['ar','en']){
    const home=await serve(new Request(root+'/?lang='+locale),db,null);assert.equal(home.status,200);const html=await home.text();
+   assert.ok(html.includes('rel="canonical" href="'+root+'/?lang='+locale+'"'));
+   assert.ok(html.includes('hreflang="ar" href="'+root+'/?lang=ar"')&&html.includes('hreflang="en" href="'+root+'/?lang=en"'));
+   assert.equal(home.headers.get('X-Robots-Tag'),null);
+   assert.match(html,/application\/ld\+json/);
    assert.match(html,/academyEcosystemBar/);assert.match(html,/id="academy-pathways"/);assert.match(html,locale==='en'?/3 lessons in 2 units/:/3 درساً ضمن 2 وحدة/);
    const course=await serve(new Request(root+'/courses?lang='+locale),db,null);assert.equal(course.status,200);assert.match(await course.text(),/academy-pathways/);
    const practice=await serve(new Request(root+'/practice?lang='+locale),noDB,null);assert.equal(practice.status,200);assert.equal(practice.headers.get('Cache-Control'),'private, no-store');assert.match(await practice.text(),/data-practice/);
   }
+  const chosen=await serve(new Request(root+'/?lang=ar',{headers:{cookie:'academy_lang=en'}}),db,null);
+  assert.match(await chosen.text(),/<html lang="ar"/);
+  const signed=await serve(new Request(root+'/?lang=en'),db,{userId:'student'});assert.equal(signed.headers.get('X-Robots-Tag'),'noindex');
+  const sitemap=await serve(new Request(root+'/sitemap.xml'),db,null);assert.equal(sitemap.status,200);const xml=await sitemap.text();assert.equal((xml.match(/<url>/g)||[]).length,8);assert.match(xml,/xhtml:link/);
   for(const name of ['ecosystem.css','academy-redesign.css','practice.js','theme.js','academy-icon.svg']){
    const result=await serve(new Request(root+'/'+name),noDB,null);assert.equal(result.status,200);assert.ok((await result.text()).length>100);
   }

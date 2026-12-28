@@ -94,7 +94,7 @@ async function boot(){
  if(sandboxCsp){headers['content-security-policy']=sandboxCsp;headers['referrer-policy']='no-referrer';delete headers['x-frame-options']}
  if(responsePath==='/lab')headers['content-security-policy']+='; frame-src '+origin+FRAME_PATH
  if(responsePath==='/ide'||responsePath==='/learn'||responsePath==='/challenges')headers['content-security-policy']=headers['content-security-policy'].replace("font-src 'self'","font-src 'self' data:")+'; frame-src '+origin+IDE_FRAME
- if(!['/','/robots.txt','/sitemap.xml','/hero.svg','/courses','/about','/practice'].includes(input.url.split('?')[0]))headers['x-robots-tag']='noindex'
+ if(r.status!==200||!['/','/robots.txt','/sitemap.xml','/hero.svg','/academy-icon.svg','/courses','/about','/practice'].includes(input.url.split('?')[0]))headers['x-robots-tag']='noindex'
  if(staticRuntime){res.writeHead(r.status,headers);if(input.method==='HEAD'||!r.body){res.end();return}await pipeline(Readable.fromWeb(r.body),res);return}
  let bytes=Buffer.from(await r.arrayBuffer())
  if(responsePath!==FRAME_PATH&&responsePath!==IDE_FRAME&&(headers['content-type']||'').startsWith('text/html')){

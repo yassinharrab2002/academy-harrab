@@ -31,6 +31,19 @@ try{
  const prepared=await reviewRelease(db,owner,course,{digest:review.digest,reason:'Prepare complete isolated original snapshot'});
  const preview=await activationReview(db,owner,course,prepared.id,null,clock);assert.deepEqual(preview.blockers,[]);
  await activationReview(db,owner,course,prepared.id,{proof:preview.proof,password,code:'',reason:'Only activate disposable curriculum test',confirm:'ACTIVATE'},clock);
+ // The active release's owner-selected default locale must not change the
+ // canonical URL of the explicit Arabic/English public pages.
+ for(const lang of ['ar','en']){
+  const r=await serve(new Request(origin+'/courses?lang='+lang,{headers:{cookie:'academy_lang='+(lang==='ar'?'en':'ar')}}),db,null,clock);
+  assert.equal(r.status,200);assert.equal(r.headers.get('X-Robots-Tag'),null);
+  const html=await r.text();
+  assert.ok(html.includes('rel="canonical" href="'+origin+'/courses?lang='+lang+'"'));
+  assert.ok(html.includes('hreflang="x-default" href="'+origin+'/courses?lang=en"'));
+ }
+ const map=await serve(new Request(origin+'/sitemap.xml'),db,null,clock);
+ assert.equal(map.status,200);const xml=await map.text();assert.equal((xml.match(/<url>/g)||[]).length,8);
+ assert.ok(xml.includes('href="'+origin+'/?lang=en"'));
+ console.log('ACADEMY_REAL_ACTIVE_PUBLIC_SEO_OK');
  const call=async(path,body)=>{const req=new Request(origin+'/'+path,body===undefined?{}:{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)});const r=await serve(req,db,{userId:'learner',email:'learner@example.test'},clock);assert.equal(r.status,200,path+' denied: '+r.status);return r.json()};
  await call('api/time',{});
  const catalog=await call('api/v2/learning-catalog?lang=en');

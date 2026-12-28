@@ -30,6 +30,7 @@ import {activeLabPolicy} from './v2/active-tools.mjs'
 import {activeLearningSummary,activeReaderCatalog,activeReaderLesson,activeReaderProgress} from './v2/active-learning.mjs'
 import {reserveV2StudyLease} from './v2/study-lease.mjs'
 import {publicReleaseModel,renderPublicRelease} from './v2/public-runtime.mjs'
+import {PUBLIC_SEO_PATHS,academyMetadata,academyRobots,academySitemap,publicIndexPaths,publicLocaleLinks,indexNowProof} from './public-seo.mjs';
 import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
 import {renderAccessPreview} from './v2/access-preview-ui.mjs'
 import {projectId,projectView,projectOverview,activeProjectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
@@ -68,6 +69,7 @@ import payload from './content.mjs'
 const {assets,course:C}=payload
 export const runDueContentSchedule=(db,now)=>executeDueContentSchedule(db,C,now);
 const source=Object.fromEntries(C.parts.flat().map(l=>[l.id,l]))
+const bilingualCourse=Object.keys(C.translations?.en?.lessons||{}).length===C.parts.flat().length&&C.parts.flat().length>0;
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const base={title:'تعلّم بايثون',subtitle:'من الصفر إلى الاحتراف',description:'تعلّم البرمجة بالعربية من أول حرف إلى بناء تطبيقات الويب والخوادم. اكتب بايثون في المتصفح، وتتبع القيم خطوة بخطوة واختبر حلولك.',minutes:15,open:true}
 const login='/login'
@@ -76,11 +78,10 @@ const orbit=assets['motion.js'].match(/<div class="universe".*?<\/i><\/div>/)[0]
 const responsiveCSS=".academyWorkspace{display:grid;grid-template-columns:220px minmax(0,1fr);gap:1.5rem;align-items:start}.academySidebar{position:sticky;top:1rem;padding:1rem;border:1px solid #8885;border-radius:16px}.academySidebar a{display:block;padding:.7rem;border-radius:8px}.academySidebar a:hover,.academySidebar a:focus-visible{background:#8882}.academyWorkspace main{min-width:0}@media(max-width:900px){.academyWorkspace{grid-template-columns:minmax(0,1fr)}.academySidebar{display:none}}.academyMobileNav{display:none}@media(max-width:768px){.academyMobileNav{display:flex;position:fixed;inset-inline:0;bottom:0;z-index:110;background:Canvas;color:CanvasText;border-top:1px solid #8885;padding:.4rem .25rem calc(.4rem + env(safe-area-inset-bottom,0px));justify-content:space-around;gap:.15rem}.academyMobileNav a{display:flex;align-items:center;justify-content:center;flex:1;min-width:0;min-height:44px;text-align:center;font-size:.75rem;line-height:1.3;color:inherit;text-decoration:none}.academyMobileNav a:focus-visible{outline:2px solid currentColor}body:has(.academyMobileNav){padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}}.academyHeader .academyNavigation{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;overflow:visible}.academyNavGroup{position:relative}.academyNavGroup summary{cursor:pointer;padding:.6rem;list-style:revert}.academyNavMenu{position:absolute;inset-inline-start:0;top:100%;z-index:100;min-width:190px;background:Canvas;color:CanvasText;border:1px solid currentColor;border-radius:12px;padding:.5rem;box-shadow:0 8px 24px #0002}.academyNavMenu a{display:block;padding:.65rem;white-space:normal}.academyNavigation a:focus-visible,.academyNavGroup summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}@media(max-width:768px){.academyHeader .academyNavigation{width:100%;gap:.4rem}.academyNavMenu{position:static;min-width:0;box-shadow:none}.academyNavGroup{flex:1 1 100px}}.referenceLayout{display:grid;grid-template-columns:minmax(180px,260px) minmax(0,1fr);gap:1.5rem}.referenceLayout aside{min-width:0}.referenceLayout aside a[aria-current=page]{font-weight:bold;text-decoration:underline}.referenceLayout article{min-width:0}@media(max-width:768px){.referenceLayout{grid-template-columns:minmax(0,1fr)}}html[data-academy-theme=dark]{color-scheme:dark}html[data-academy-theme=dark] body{background:#0b1220;color:#e2e8f0}html[data-academy-theme=dark] .portal article,html[data-academy-theme=dark] .portal details,html[data-academy-theme=dark] header{background:#172236;color:#e2e8f0;border-color:#334155}html[data-academy-theme=dark] .portal p{color:#cbd5e1}html[data-academy-theme=dark] .portal a:not(.btn),html[data-academy-theme=dark] header a:not(.btn){color:#93c5fd}html[data-academy-theme=light]{color-scheme:light}html[data-academy-theme=light] body{background:#f8fafc;color:#172033}html[data-academy-theme=light] .portal article,html[data-academy-theme=light] .portal details{background:#fff;color:#172033;border-color:#dbe3ef}.academyHero{padding-block:clamp(2rem,7vw,6rem);background:linear-gradient(145deg,#0b1630,#172c55);color:#fff}.academyHeroGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:clamp(1.5rem,5vw,5rem)}.academyHero .heroCopy p{color:#dbeafe}.academyHero h1 span{color:#93c5fd}.academyCode{min-width:0;background:#101827;border:1px solid #475569;border-radius:18px;overflow:hidden;box-shadow:0 20px 50px #0003;text-align:left;color:#e2e8f0}.academyCode pre{padding:1.5rem;margin:0;font-size:clamp(.8rem,1.5vw,1rem);line-height:1.9;white-space:pre;overflow:auto}.academyCode code span{color:#94a3b8}.codeTitle,.codeOutput{padding:1rem;background:#1e293b}.codeTitle span{margin-left:1rem}.codeOutput{color:#86efac}.academyMeta{font-size:.9rem!important}@media(max-width:768px){.academyHeroGrid{grid-template-columns:minmax(0,1fr)}}.academyBanner{padding:clamp(1.5rem,5vw,4rem);border-radius:24px;background:linear-gradient(135deg,#14254a,#263b70);color:#fff}.academyBanner h1{font-size:clamp(2rem,5vw,3.5rem);line-height:1.2}.academyBanner p{color:#e2e8f0;overflow-wrap:anywhere}.portal progress{display:block;width:100%;margin-block:1rem;accent-color:#6366f1}.portal article strong{font-size:clamp(1.4rem,3vw,2.3rem)}*,*::before,*::after{box-sizing:border-box}html{scroll-padding-top:5rem}body{margin:0;min-width:0}img,svg,video,canvas{max-width:100%}input,select,textarea,button{max-width:100%;font:inherit}a,button,summary{touch-action:manipulation}a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #60a5fa;outline-offset:3px}.wrap{width:min(100% - 2rem,1280px);margin-inline:auto}.bar,.actions{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}.bar nav{display:flex;flex-wrap:wrap;gap:.75rem;min-width:0}.portal{min-width:0;padding-block:clamp(1rem,3vw,3rem)}.portal section{margin-block:clamp(1.5rem,4vw,4rem)}.portal .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:1rem}.portal article{min-width:0;overflow-wrap:anywhere;border-radius:1rem;padding:clamp(1rem,2vw,1.75rem)}.heroCopy{min-width:0}.heroCopy h1{font-size:clamp(2rem,5vw,4.5rem);line-height:1.2;overflow-wrap:anywhere}.heroCopy p{font-size:clamp(1rem,1.5vw,1.2rem);line-height:1.8}.intro>*{min-width:0}.portal pre,pre{max-width:100%;overflow:auto;direction:ltr}.portal table{display:block;max-width:100%;overflow-x:auto}.portal input:not([type=checkbox]):not([type=radio]),.portal select,.portal textarea{min-height:44px}.btn,.progress,.portal button{min-height:44px}.portal details{overflow-wrap:anywhere}.portal h1,.portal h2,.portal h3{overflow-wrap:anywhere}@media(max-width:768px){.wrap{width:calc(100% - 1.5rem)}.intro{display:flex;flex-direction:column;align-items:stretch}.intro .universe{width:100%;max-height:320px;min-height:180px}.bar nav{order:3;flex-basis:100%;justify-content:center}.heroCopy .actions>a{flex:1 1 180px;text-align:center}.portal .grid{grid-template-columns:minmax(0,1fr)}input,select,textarea{font-size:16px}.portal{padding-inline:0}}@media(max-width:360px){.wrap{width:calc(100% - 1rem)}.bar{gap:.5rem}.heroCopy .actions>a{flex-basis:100%}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}"
 const top=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><link rel="stylesheet" href="/ecosystem.css"><script src="/theme.js"></script><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0b1220"><link rel="icon" href="/academy-icon.svg" type="image/svg+xml"><script src="/pwa.js" defer></script>`
 function landing(cfg,plans,logged,url,locale='ar'){
- const en=locale==='en',title=en?'Learn Python | Harrab Cloud Academy':String(cfg.title||'تعلّم بايثون')+' '+String(cfg.subtitle||'')+' | Harrab Cloud Academy';
- const description=en?'Learn Python through structured lessons, practical exercises and progress tracking.':String(cfg.description||base.description);
+ const en=locale==='en';
  const head=en?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
- const metadata='<title>'+esc(title)+'</title><meta name="description" content="'+esc(description)+'"><link rel="canonical" href="'+esc(url)+'/"><meta property="og:type" content="website"><meta property="og:title" content="'+esc(title)+'"><meta property="og:description" content="'+esc(description)+'"><meta property="og:url" content="'+esc(url)+'/"><meta property="og:image" content="'+esc(url)+'/academy-icon.svg">';
- return head+metadata+'</head><body>'+nav(logged)+'<a class="hc-skip-link" href="#hc-academy-main">'+(en?'Skip to content':'انتقل إلى المحتوى')+'</a>'+renderHomeBody(cfg,plans,logged,C.parts,locale)+ecosystemFooter(locale)+'</body></html>';
+ const metadata=academyMetadata(url,'/',locale,{indexable:!logged});
+ return head+metadata+'</head><body>'+nav(logged)+'<a class="hc-skip-link" href="#hc-academy-main">'+(en?'Skip to content':'انتقل إلى المحتوى')+'</a>'+renderHomeBody(cfg,plans,logged,C.parts,locale,bilingualCourse)+ecosystemFooter(locale)+'</body></html>';
 }
 
 const page=(admin=false)=>top+`<title>${admin?'إدارة الأكاديمية':'حسابي'} | Academy Harrab</title></head><body>${nav(true)}<section class="wrap academyBanner"><h1>${admin?'إدارة الأكاديمية':'حسابي واشتراكي'}</h1><p>${admin?'إدارة الطلاب والمحتوى والاشتراكات':'إدارة عضويتك واشتراكك وطلبات الدعم'}</p><a class="btn" href="${admin?'/admin/overview':'/settings'}">${admin?'نظرة عامة':'إعدادات الحساب'}</a> <a class="btn" href="/logout">تسجيل الخروج</a></section><main class="wrap portal"><p role="status">جارٍ تحميل الحساب…</p></main><script src="/portal.js"></script></body></html>`
@@ -100,10 +101,9 @@ const nav=(logged)=>`<header class="academyHeader">${ecosystemBar()}<div class="
 
 
 function publicPage(path,logged,origin,locale='ar'){
- const en=locale==='en',courses=path==='courses',title=en?(courses?'Python learning paths':'About the academy'):(courses?'المسارات التعليمية':'عن الأكاديمية');
- const head=en?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
- const desc=en?'Learn Python through guided practice at Harrab Cloud Academy.':'تعلم بايثون بالممارسة ضمن أكاديمية Harrab Cloud.';
- return head+'<title>'+esc(title)+' | Harrab Cloud Academy</title><meta name="description" content="'+esc(desc)+'"><link rel="canonical" href="'+esc(origin+'/'+path)+'"></head><body>'+nav(logged)+renderPublicBody(path,logged,C.parts,locale)+ecosystemFooter(locale)+'</body></html>';
+ const en=locale==='en',head=en?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+ return head+academyMetadata(origin,'/'+path,locale,{indexable:!logged})+'</head><body>'+nav(logged)+renderPublicBody(path,logged,C.parts,locale,bilingualCourse)+ecosystemFooter(locale)+'</body></html>';
+
 }
 
 const workspaceSidebar=admin=>workspaceMenu('ar',admin)
@@ -213,9 +213,16 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  try{
  const url=new URL(req.url),path=url.pathname.slice(1),key=url.searchParams.get('id'),post=req.method==='POST'
  if(!post&&req.method!=='GET'&&req.method!=='HEAD')fail('طريقة غير مقبولة',405)
- let locale=localeOf(req),verifiedOwner=false
- const send=(s,type='text/html',status=200)=>new Response(type==='text/html'?decorateAcademyDocument(locale==='en'?translateNavigation(s):s,url.pathname+url.search,{signedIn:!!identity,locale,status,ownerAccess:verifiedOwner}):s,{status,headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',...(path&&!['robots.txt','sitemap.xml','hero.svg','courses','about','practice'].includes(path)?{'X-Robots-Tag':'noindex'}:{})}})
+ let locale=localeOf(req),verifiedOwner=false,publicIndexable=PUBLIC_SEO_PATHS.includes(url.pathname);
+ const send=(s,type='text/html',status=200)=>{
+  let body=type==='text/html'?decorateAcademyDocument(locale==='en'?translateNavigation(s):s,url.pathname+url.search,{signedIn:!!identity,locale,status,ownerAccess:verifiedOwner}):s;
+  if(type==='text/html'&&status===200&&PUBLIC_SEO_PATHS.includes(url.pathname))body=publicLocaleLinks(body,url.pathname,locale,url.origin);
+  const approvedAsset=['robots.txt','sitemap.xml','hero.svg','academy-icon.svg'].includes(path);
+  const blockIndex=status!==200||(!approvedAsset&&(!publicIndexable||!!identity||type!=='text/html'));
+  return new Response(body,{status,headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',...(blockIndex?{'X-Robots-Tag':'noindex'}:{})}})
+ }
  const json=v=>send(JSON.stringify(v),'application/json')
+ const proof=indexNowProof(url.pathname,req.method,process.env.ACADEMY_INDEXNOW_KEY);if(proof)return proof;
  if(path==='manifest.webmanifest')return send("{\"id\":\"/\",\"name\":\"Academy Harrab\",\"short_name\":\"Harrab Academy\",\"lang\":\"ar\",\"dir\":\"rtl\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0b1220\",\"theme_color\":\"#0b1220\",\"icons\":[{\"src\":\"/academy-icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"}]}",'application/manifest+json')
  if(path==='academy-icon.svg')return send(harrabBrandSvg,'image/svg+xml')
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
@@ -277,7 +284,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='practice'){
   if(post)fail('طريقة غير مقبولة',405)
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
-  return send(head+`<title>${locale==='en'?'Local Python practice':'تدريب بايثون المحلي'} | Academy Harrab</title></head><body>${nav(!!identity)}<main class="wrap portal">${localPractice(locale)}</main>${ecosystemFooter(locale)}<script src="/practice.js" defer></script></body></html>`)
+  return send(head+academyMetadata(url.origin,'/practice',locale,{indexable:!identity})+'</head><body>'+nav(!!identity)+'<main class="wrap portal">'+localPractice(locale)+'</main>'+ecosystemFooter(locale)+'<script src="/practice.js" defer></script></body></html>')
  }
 
  if(path.startsWith('u/')){
@@ -287,8 +294,12 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   return send(renderPublicCareer(profile,locale));
  }
  if(['style.css','modern.css','portal.css','hero.svg','sky.svg'].includes(path))return send(assets[path],path.endsWith('svg')?'image/svg+xml':'text/css')
- if(path==='robots.txt')return send('User-agent: *\nAllow: /$\nAllow: /courses$\nAllow: /about$\nAllow: /practice$\nDisallow: /api/\nDisallow: /learn\nDisallow: /account\nDisallow: /admin\nSitemap: '+url.origin+'/sitemap.xml','text/plain')
- if(path==='sitemap.xml')return send(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/','/courses','/about','/practice'].map(p=>'<url><loc>'+esc(url.origin+p)+'</loc></url>').join('')}</urlset>`,'application/xml')
+ if(path==='robots.txt'){if(post)fail('طريقة غير مقبولة',405);return send(academyRobots(url.origin),'text/plain')}
+ if(path==='sitemap.xml'){
+  if(post)fail('طريقة غير مقبولة',405);
+  const runtime=await readRuntimeConfig(db),paths=publicIndexPaths(runtime),fallback=runtime.enabled?runtime.engine.settings.default_locale:'ar';
+  return send(academySitemap(url.origin,paths,fallback),'application/xml');
+ }
  const q=(sql,...args)=>args.length?db.prepare(sql).bind(...args):db.prepare(sql),rows=async(...args)=>(await q(...args).all()).results
  const list=async kind=>(await rows('SELECT id,data FROM records WHERE kind=?',kind)).map(r=>({...JSON.parse(r.data),id:r.id}))
  const put=(kind,id,v)=>q('INSERT INTO records VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=EXCLUDED.data',kind,id,JSON.stringify(v)).run()
@@ -309,7 +320,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
    try{
     locale=localeOf(req,publicRuntime.engine.settings.default_locale);
     const model=publicReleaseModel(publicRuntime,locale),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
-    return send(head+'<title>Harrab Cloud Academy</title></head><body>'+nav(!!identity)+renderPublicRelease(model,path,!!identity,locale)+ecosystemFooter(locale)+'</body></html>');
+    publicIndexable=publicIndexPaths(publicRuntime).includes(url.pathname);
+    const meta=academyMetadata(url.origin,url.pathname,locale,{indexable:publicIndexable&&!identity,visible:model.visible,defaultLocale:publicRuntime.engine.settings.default_locale});
+    return send(head+meta+'</head><body>'+nav(!!identity)+renderPublicRelease(model,path,!!identity,locale)+ecosystemFooter(locale)+'</body></html>');
    }catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
   }
  }
