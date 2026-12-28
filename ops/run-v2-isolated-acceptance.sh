@@ -120,7 +120,7 @@ run(){
  echo "ACADEMY_ACCEPTANCE_RUNNING=$label $1"
  docker run --rm --network "$network" --env-file "$tmp/$label.env" --memory 1100m --memory-swap 1400m --cpus 1 --mount "type=bind,src=$src/tests,dst=/app/tests,readonly" --entrypoint node "$image" "$@"
 }
-run legacy --test tests/academy-redesign.test.mjs tests/ecosystem-ui.test.mjs tests/workspace-redesign.test.mjs tests/studio-v3.test.mjs tests/product-p01.test.mjs tests/product-p02.test.mjs tests/product-p03.test.mjs tests/product-ide-storage.test.mjs tests/product-p04.test.mjs tests/product-p05.test.mjs tests/public-seo.test.mjs
+run legacy --test tests/academy-redesign.test.mjs tests/ecosystem-ui.test.mjs tests/brand-motion.test.mjs tests/workspace-redesign.test.mjs tests/studio-v3.test.mjs tests/product-p01.test.mjs tests/product-p02.test.mjs tests/product-p03.test.mjs tests/product-ide-storage.test.mjs tests/product-p04.test.mjs tests/product-p05.test.mjs tests/public-seo.test.mjs
 echo ACADEMY_WORKSPACE_UI_REGRESSION_OK
 v2tests=()
 for t in "$src"/tests/v2-*.test.mjs; do v2tests+=("tests/${t##*/}"); done

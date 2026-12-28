@@ -1,4 +1,5 @@
 import {renderStudioDocument} from './studio-shell.mjs';
+import {brandMotionHead} from './brand-motion.mjs';
 /** Harrab Cloud Academy: local full redesign. Original HC icon copied verbatim from Cloud. */
 import {ecosystemBar,academyPathways,academyTechnology,academyPlatformCards,ecosystemFooter} from './ecosystem-ui.mjs';
 export const harrabBrandSvg="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\" width=\"128\" height=\"128\">\n  <defs>\n    <linearGradient id=\"bg\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#071a35\"/>\n      <stop offset=\"1\" stop-color=\"#030914\"/>\n    </linearGradient>\n    <linearGradient id=\"cloud\" x1=\"0\" y1=\"1\" x2=\"1\" y2=\"0\">\n      <stop offset=\"0\" stop-color=\"#0877e8\"/>\n      <stop offset=\".52\" stop-color=\"#00a8ff\"/>\n      <stop offset=\"1\" stop-color=\"#73e4ff\"/>\n    </linearGradient>\n    <filter id=\"glow\" x=\"-40%\" y=\"-40%\" width=\"180%\" height=\"180%\">\n      <feGaussianBlur stdDeviation=\"2.8\" result=\"blur\"/>\n      <feMerge><feMergeNode in=\"blur\"/><feMergeNode in=\"SourceGraphic\"/></feMerge>\n    </filter>\n  </defs>\n  <rect width=\"128\" height=\"128\" rx=\"29\" fill=\"url(#bg)\"/>\n  <circle cx=\"64\" cy=\"61\" r=\"48\" fill=\"#087bff\" opacity=\".09\"/>\n  <path d=\"M27 83h74a16 16 0 0 0-4-31 14 14 0 0 0-22-14 21 21 0 0 0-39 3 14 14 0 0 0-9 26z\"\n        fill=\"none\" stroke=\"url(#cloud)\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" filter=\"url(#glow)\"/>\n  <path d=\"M47 50v27m0-13.5h17M64 50v27\" fill=\"none\" stroke=\"#eaf8ff\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n  <path d=\"M84 55a12 13 0 1 0 0 17\" fill=\"none\" stroke=\"#72e5ff\" stroke-width=\"5.5\" stroke-linecap=\"round\" filter=\"url(#glow)\"/>\n  <circle cx=\"99\" cy=\"94\" r=\"2.4\" fill=\"#5ee4ff\"/>\n</svg>";
@@ -74,7 +75,7 @@ export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',st
  html=html.replaceAll(ecosystemBar(),ecosystemBar(locale));
  html=html.replaceAll('<footer>Academy Harrab</footer>',ecosystemFooter(locale)).replaceAll('<strong>Academy Harrab</strong>',academyBrand());
  html=html.replace(/<html\b([^>]*)>/i,(_,attrs)=>'<html'+attrs+' data-hc-academy="true" data-hc-academy-page="'+(auth?'auth':safePath==='/learn'?'learn':safePath==='/'||safePath==='/courses'||safePath==='/about'||safePath==='/practice'?'public':'workspace')+'">');
- const css='<link rel="stylesheet" href="/academy-redesign.css">';
+ const css='<link rel="stylesheet" href="/academy-redesign.css">'+brandMotionHead;
  const js=html.includes('/theme.js')?'':'<script src="/theme.js"></script>';
  if(/<\/head>/i.test(html))html=html.replace(/<\/head>/i,css+js+'</head>');
  else if(/<(?:body|header|main)\b/i.test(html))html=html.replace(/<(?:body|header|main)\b/i,a=>css+js+a);

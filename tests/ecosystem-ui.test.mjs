@@ -93,7 +93,7 @@ test('actual service public routes work against synthetic lesson metadata and a 
    assert.equal(home.headers.get('X-Robots-Tag'),null);
    assert.match(html,/application\/ld\+json/);
    assert.equal(html.split('href="https://harrab-cloud.space/apps?lang='+locale+'"').length-1,2);
-   assert.match(html,/academyEcosystemBar/);assert.match(html,/id="academy-pathways"/);assert.match(html,locale==='en'?/3 lessons in 2 units/:/3 درساً ضمن 2 وحدة/);
+   assert.match(html,/academyEcosystemBar/);assert.match(html,/href="\/academy-brand-motion\.css"/);assert.match(html,/src="\/academy-brand-motion\.js"/);assert.match(html,/id="academy-pathways"/);assert.match(html,locale==='en'?/3 lessons in 2 units/:/3 درساً ضمن 2 وحدة/);
    const course=await serve(new Request(root+'/courses?lang='+locale),db,null);assert.equal(course.status,200);const courseHTML=await course.text();assert.match(courseHTML,/academy-pathways/);assert.equal(courseHTML.split('href="https://harrab-cloud.space/apps?lang='+locale+'"').length-1,2);
    const practice=await serve(new Request(root+'/practice?lang='+locale),noDB,null);assert.equal(practice.status,200);assert.equal(practice.headers.get('Cache-Control'),'private, no-store');const practiceHTML=await practice.text();assert.match(practiceHTML,/data-practice/);assert.equal(practiceHTML.split('href="https://harrab-cloud.space/apps?lang='+locale+'"').length-1,2);
   }
@@ -101,7 +101,7 @@ test('actual service public routes work against synthetic lesson metadata and a 
   assert.match(await chosen.text(),/<html lang="ar"/);
   const signed=await serve(new Request(root+'/?lang=en'),db,{userId:'student'});assert.equal(signed.headers.get('X-Robots-Tag'),'noindex');
   const sitemap=await serve(new Request(root+'/sitemap.xml'),db,null);assert.equal(sitemap.status,200);const xml=await sitemap.text();assert.equal((xml.match(/<url>/g)||[]).length,8);assert.match(xml,/xhtml:link/);assert.doesNotMatch(xml,/harrab-cloud\.space\/apps/);
-  for(const name of ['ecosystem.css','academy-redesign.css','practice.js','theme.js','academy-icon.svg']){
+  for(const name of ['ecosystem.css','academy-redesign.css','academy-brand-motion.css','academy-brand-motion.js','practice.js','theme.js','academy-icon.svg']){
    const result=await serve(new Request(root+'/'+name),noDB,null);assert.equal(result.status,200);assert.ok((await result.text()).length>100);
   }
   const post=await serve(new Request(root+'/practice',{method:'POST'}),noDB,null);assert.equal(post.status,405);

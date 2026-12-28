@@ -20,6 +20,7 @@ import {readLearnerInsights} from './product/learner-insights.mjs';
 import {renderProductDashboard,productDashboardCSS} from './product/learner-dashboard.mjs';
 import {renderStudioOperations,studioOperationsScript} from './studio-operations.mjs';
 import {studioCSS,studioScript} from './studio-shell.mjs';
+import {brandMotionCSS,brandMotionScript} from './brand-motion.mjs';
 import {renderSupport,supportScript} from './v2/support-ui.mjs'
 import {activationReview,contentScheduleView,contentSchedulePreview,scheduleContentRelease,cancelContentSchedule,executeDueContentSchedule} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
@@ -225,6 +226,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const proof=indexNowProof(url.pathname,req.method,process.env.ACADEMY_INDEXNOW_KEY);if(proof)return proof;
  if(path==='manifest.webmanifest')return send("{\"id\":\"/\",\"name\":\"Academy Harrab\",\"short_name\":\"Harrab Academy\",\"lang\":\"ar\",\"dir\":\"rtl\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0b1220\",\"theme_color\":\"#0b1220\",\"icons\":[{\"src\":\"/academy-icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"}]}",'application/manifest+json')
  if(path==='academy-icon.svg')return send(harrabBrandSvg,'image/svg+xml')
+ if(path==='academy-brand-motion.css')return send(brandMotionCSS,'text/css')
+ if(path==='academy-brand-motion.js')return send(brandMotionScript,'text/javascript')
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-curriculum-builder.js')return send(curriculumBuilderScript,'text/javascript')

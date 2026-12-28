@@ -22,9 +22,9 @@ function client(){
  let data=null,sectionKey=owner?'people':'membership',busy=false,revision=0;
  const locks=()=>{const x=note(t('Active V2 release: change published policies in the V2 control center. Legacy mutations are disabled.','إصدار V2 نشط: عدّل السياسات المنشورة في مركز التحكم. تعديلات النظام القديم غير متاحة.'));x.classList.add('studio-warning');return x};
  async function api(path,payload){const r=await fetch(path,{method:payload===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',...(payload===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})});if(!r.ok){const err=new Error('request');err.status=r.status;throw err}return r.json()}
- function report(message,error=false){status.textContent=message;status.dataset.error=String(error)}
+ function report(message,error=false,visual=null){status.textContent=message;status.dataset.error=String(error);window.academyBrandMotion?.mark(status,visual)}
  const errorText=err=>err.status===409?t('The record changed or this operation is locked. Refresh before retrying.','تغير السجل أو العملية مقفلة. حدّث الصفحة قبل إعادة المحاولة.'):err.status===403?t('This action is not authorized.','هذه العملية غير مصرح بها.'):t('The action was not confirmed. Check your inputs and try again.','لم يتأكد تنفيذ العملية. راجع الحقول وحاول مجددًا.');
- async function mutate(path,payload,confirmText=null){if(busy)return;if(confirmText&&!window.confirm(confirmText))return;busy=true;report(t('Saving…','جارٍ الحفظ…'));try{const result=await api(path,payload);if(result!==true&&result?.success!==true)throw Error('not confirmed');await refresh();report(t('Saved successfully.','تم الحفظ بنجاح.'))}catch(err){report(errorText(err),true)}finally{busy=false}}
+ async function mutate(path,payload,confirmText=null){if(busy)return;if(confirmText&&!window.confirm(confirmText))return;busy=true;report(t('Saving…','جارٍ الحفظ…'),false,'loading');try{const result=await api(path,payload);if(result!==true&&result?.success!==true)throw Error('not confirmed');await refresh();report(t('Saved successfully.','تم الحفظ بنجاح.'),false,'success')}catch(err){report(errorText(err),true)}finally{busy=false}}
  function form(fields,save,label=t('Save changes','حفظ التغييرات'),disabled=false){const f=e('form',null,{class:'studio-operation-form'});append(f,fields);const b=e('button',label,{type:'submit',class:'btn primary'});b.disabled=disabled;f.append(b);f.addEventListener('submit',event=>{event.preventDefault();if(b.disabled||busy||!f.reportValidity())return;save(f)});return f}
  const details=(title,body)=>append(e('details',null,{class:'studio-record-details'}),e('summary',title),body);
  const card=(title,value)=>append(e('article',null,{class:'studio-op-stat'}),e('span',title),e('strong',value));
@@ -86,6 +86,7 @@ function client(){
  const choices=[['people',t('People','الطلاب'),people],['plans',t('Plans','الخطط'),plans],['curriculum',t('Curriculum','المنهج'),curriculum],['exams',t('Assessments','الاختبارات'),exams],['platform',t('Platform','المنصة'),platform],['reports',t('Reports','التقارير'),reports]];
  function draw(){if(!data)return;content.replaceChildren();if(!owner){content.append(membership());return}tabs.replaceChildren();for(const [key,label,render] of choices){const b=button(label,()=>{sectionKey=key;draw()},false);b.setAttribute('aria-pressed',String(key===sectionKey));tabs.append(b);if(key===sectionKey)content.append(render())}}
  async function refresh(){const g=++revision;const next=await api(owner?'/api/admin':'/api/me');if(g!==revision)return;data=next;if(owner){const me=await api('/api/me');if(g!==revision)return;data.ownerId=me.id}draw()}
+ window.academyBrandMotion?.mark(status,'loading');
  refresh().then(()=>report('',false)).catch(err=>report(errorText(err),true));
 }
 export const studioOperationsScript='('+client.toString()+')();';
