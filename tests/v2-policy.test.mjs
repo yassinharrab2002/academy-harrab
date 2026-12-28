@@ -85,7 +85,7 @@ test('actual owner-only service route works against a strictly read-only synthet
  const dir=await mkdtemp(join(tmpdir(),'academy-v2-route-'));
  try{
   await mkdir(join(dir,'v2'));
-  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs','v2/platform-settings.mjs','v2/platform-settings-ui.mjs','v2/release-candidate.mjs','v2/release-ui.mjs','v2/curriculum-import.mjs','v2/curriculum-import-ui.mjs','v2/student-learning.mjs','v2/student-learning-ui.mjs','v2/lesson-reader.mjs','v2/lesson-reader-ui.mjs','v2/lab-ui.mjs','v2/assessment.mjs','v2/assessment-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs','v2/platform-settings.mjs','v2/platform-settings-ui.mjs','v2/release-candidate.mjs','v2/release-ui.mjs','v2/curriculum-import.mjs','v2/curriculum-import-ui.mjs','v2/student-learning.mjs','v2/student-learning-ui.mjs','v2/lesson-reader.mjs','v2/lesson-reader-ui.mjs','v2/lab-ui.mjs','v2/assessment.mjs','v2/assessment-ui.mjs','v2/project-workspace.mjs','v2/project-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
   const executed=[];
@@ -96,7 +96,7 @@ test('actual owner-only service route works against a strictly read-only synthet
     async all(){
      if(sql.startsWith('SELECT id,data FROM records WHERE kind='))return {results:args[0]==='owner'?[{id:'primary',data:JSON.stringify({uid:'owner-id'})}]:[]};
      if(sql.startsWith('SELECT p.profile_key'))return {results:[{profile_key:'free',plan_id:null,revision:0,published:false,all_tracks:false,enabled_features:0,daily_minutes:0,monthly_minutes:0,exam_attempts:0}]};
-     if(sql.includes('FROM attempts WHERE uid=')||sql.startsWith("SELECT id,data FROM records WHERE kind='exam'")||sql.startsWith('SELECT id,data::jsonb->')||sql.includes('FROM activity WHERE uid=')||sql.includes('FROM usage WHERE uid='))return {results:[]};
+     if(sql.includes("FROM records WHERE kind='project'")||sql.includes('FROM drafts WHERE uid=')||sql.includes('FROM attempts WHERE uid=')||sql.startsWith("SELECT id,data FROM records WHERE kind='exam'")||sql.startsWith('SELECT id,data::jsonb->')||sql.includes('FROM activity WHERE uid=')||sql.includes('FROM usage WHERE uid='))return {results:[]};
      if(sql.startsWith('SELECT id,title_ar,title_en FROM v2_curriculum_nodes'))return {results:[]};
      if(sql.startsWith('SELECT revision,saved_at FROM v2_platform_settings_versions'))return {results:[]};
      if(sql.startsWith('SELECT profile_key,feature_key')||sql.startsWith('SELECT profile_key,track_id')||sql.startsWith('SELECT id,name,description,currency,price_minor'))return {results:[]};
@@ -150,6 +150,9 @@ test('actual owner-only service route works against a strictly read-only synthet
   assert.equal((await serve(new Request(origin+'/exams'),db,null)).status,302);
   const exams=await serve(new Request(origin+'/exams?lang=en'),db,student);assert.equal(exams.status,200);assert.match(await exams.text(),/data-assessment-center/);
   assert.equal((await serve(new Request(origin+'/api/v2/assessment/start',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{\"unit\":0}'}),db,student)).status,402);
+  assert.equal((await serve(new Request(origin+'/portfolio'),db,null)).status,302);
+  const portfolio=await serve(new Request(origin+'/portfolio?lang=en'),db,student);assert.equal(portfolio.status,200);assert.match(await portfolio.text(),/data-project-overview/);
+  assert.equal((await serve(new Request(origin+'/api/v2/drafts?id=lab'),db,student)).status,402);
   assert.ok(executed.every(sql=>sql.startsWith('SELECT ')));
  }finally{await rm(dir,{recursive:true,force:true})}
 });

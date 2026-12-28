@@ -33,7 +33,7 @@ export function assessAnswers(questions,answers){
  const review=questions.map((q,i)=>({id:q.id,title:q.title,ok:q.options[answers[i]]===q.answer,chosen:q.options[answers[i]],answer:q.answer,why:q.explanation}));
  return {score:Math.round(review.filter(r=>r.ok).length*100/review.length),review};
 }
-async function verifyActor(tx,{actor,admin,day,now}){
+export async function verifyStudyActor(tx,{actor,admin,day,now}){
  const u=await tx.prepare('SELECT id,blocked,plan,expires,bonus FROM users WHERE id=? FOR UPDATE').bind(actor).first();
  if(!u||u.id!==actor||u.blocked!==0)fail('ACCOUNT_UNAVAILABLE',403);
  if(admin){
@@ -74,7 +74,7 @@ export async function startAssessment(db,course,ctx,input){
  if(!input||Object.keys(input).length!==1||!int(input.unit,0,course.parts.length-1))fail('INVALID_UNIT',400);
  if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);
  return db.withTransaction(async tx=>{
-  await verifyActor(tx,ctx);
+  await verifyStudyActor(tx,ctx);
   const {questions,policy,digest}=await snapshot(tx,course,input.unit);
   const attempt=await attemptNumber(tx,ctx.actor,input.unit,policy),token=randomBytes(32).toString('hex'),expires=ctx.now+1800;
   await tx.prepare("INSERT INTO v2_assessment_challenges(uid,unit,token_hash,bank_digest,attempt,issued_at,expires_at,state) VALUES(?,?,?,?,?,?,?,'open') ON CONFLICT(uid,unit) DO UPDATE SET token_hash=EXCLUDED.token_hash,bank_digest=EXCLUDED.bank_digest,attempt=EXCLUDED.attempt,issued_at=EXCLUDED.issued_at,expires_at=EXCLUDED.expires_at,state='open',submission_digest=NULL,result=NULL").bind(ctx.actor,input.unit,sha(token),digest,attempt,ctx.now,expires).run();
@@ -86,7 +86,7 @@ export async function submitAssessment(db,course,ctx,input){
  if(!input||Object.keys(input).length!==2||typeof input.token!=='string'||!tokenShape.test(input.token)||!Array.isArray(input.answers)||input.answers.length>100||input.answers.some(i=>!int(i,0,2)))fail('INVALID_SUBMISSION',400);
  if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);
  return db.withTransaction(async tx=>{
-  await verifyActor(tx,ctx);
+  await verifyStudyActor(tx,ctx);
   const c=await tx.prepare('SELECT unit,bank_digest,attempt,expires_at,state,submission_digest,result FROM v2_assessment_challenges WHERE uid=? AND token_hash=? FOR UPDATE').bind(ctx.actor,sha(input.token)).first();
   if(!c||!int(c.unit,0,course.parts.length-1))fail('CHALLENGE_UNAVAILABLE',404);
   const responseDigest=snapshotDigest(input.answers);

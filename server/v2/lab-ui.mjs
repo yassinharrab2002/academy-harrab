@@ -28,7 +28,7 @@ export const pythonLabScript=`document.querySelectorAll('[data-python-lab]').for
   timer=setTimeout(()=>finish(t('Runtime timed out.','انتهت مهلة المحرك.')),60000);
  });
  stop.addEventListener('click',()=>{if(current)finish(t('Execution stopped.','تم إيقاف التنفيذ.'))});
- reset.addEventListener('click',()=>{if(!current){code.value=example;output.textContent='';status.textContent=t('Example reset.','تمت إعادة المثال.')}});
+ reset.addEventListener('click',()=>{if(!current){code.value=code.dataset.starter??example;output.textContent='';status.textContent=t('Example reset.','تمت إعادة المثال.')}});
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&current)finish(t('Execution paused because the page was hidden.','تم إيقاف التنفيذ عند إخفاء الصفحة.'))});
  window.addEventListener('pagehide',()=>{if(current)finish('')});
 });`;

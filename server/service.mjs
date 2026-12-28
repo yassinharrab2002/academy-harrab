@@ -1,3 +1,5 @@
+import {projectId,projectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
+import {renderProjectOverview,projectOverviewScript,renderProjectSession,projectSessionScript,projectCSS} from './v2/project-ui.mjs'
 import {assessmentOverview,startAssessment,submitAssessment} from './v2/assessment.mjs'
 import {renderAssessmentCenter,assessmentScript,assessmentCSS} from './v2/assessment-ui.mjs'
 import {renderPythonLab,pythonLabScript,pythonLabCSS} from './v2/lab-ui.mjs'
@@ -184,6 +186,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
+ if(path==='academy-v2-projects.js')return send(projectOverviewScript,'text/javascript')
+ if(path==='academy-v2-project-session.js')return send(projectSessionScript,'text/javascript')
+ if(path==='academy-v2-project.css')return send(projectCSS,'text/css')
  if(path==='academy-v2-assessment.js')return send(assessmentScript,'text/javascript')
  if(path==='academy-v2-assessment.css')return send(assessmentCSS,'text/css')
  if(path==='academy-v2-lab.js')return send(pythonLabScript,'text/javascript')
@@ -461,7 +466,11 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='api/reference-mark'&&post){const {kind,item,value}=body;if(!['ref_read','ref_star'].includes(kind)||typeof item!=='string'||!/^[0-9]+$/.test(item)||String(Number(item))!==item||!referenceTopics[Number(item)]||!['','1'].includes(value))fail('بيانات غير صالحة');if(value)await q('INSERT INTO activity VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,item) DO UPDATE SET value=excluded.value,stamp=excluded.stamp',id,kind,item,value,now).run();else await q('DELETE FROM activity WHERE uid=? AND kind=? AND item=?',id,kind,item).run();return json(true)}
  if(path==='reference'){if(!/^[0-9]+$/.test(key||'')||!referenceTopics[Number(key)])fail('موضوع غير موجود',404);return send(referencePage(Number(key),true,await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))}
  if(path==='library')return send(library(await titles(),url.searchParams.get('q')||'',await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))
- if(path==='portfolio')return send(portfolio(await history(),await rows('SELECT item,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC',id)))
+ if(path==='portfolio'){
+ if(post)fail('طريقة غير مقبولة',405)
+ const state=await projectOverview(db,C,id),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ return send(head+'<title>Academy Harrab | Projects</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-project.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderProjectOverview(state,locale)+'</main><script src="/academy-v2-projects.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ }
  if(path==='dashboard'||path==='roadmap'){
  if(post)fail('طريقة غير مقبولة',405)
  const state=await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0})
@@ -662,8 +671,10 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(path==='lab'){
  if(post)fail('طريقة غير مقبولة',405)
+ const project=url.searchParams.get('project')
+ if(project!==null){if(url.searchParams.getAll('project').length!==1)fail('مشروع غير صالح');try{projectId(C,project)}catch{fail('المشروع غير متاح',404)}}
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
- return send(head+'<title>Academy Harrab | Python Lab</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-lab.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderPythonLab(locale)+'</main><script src="/academy-v2-lab.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ return send(head+'<title>Academy Harrab | Python Lab</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-lab.css"><link rel="stylesheet" href="/academy-v2-project.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderProjectSession(locale,project)+renderPythonLab(locale)+'</main><script src="/academy-v2-lab.js" defer></script><script src="/academy-v2-project-session.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
  }
  if(path==='learn'){
  if(post)fail('طريقة غير مقبولة',405)
@@ -675,6 +686,15 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  const meter=await used()
  if(!admin&&(!meter||!Number.isSafeInteger(Number(meter.until))||!Number.isSafeInteger(Number(meter.spent))||meter.until<=now||meter.spent<0||meter.spent>limit))fail('ابدأ جلسة الدراسة من حسابك',402)
+ if(['api/v2/project','api/v2/drafts','api/v2/project-review'].includes(path)){
+ try{
+  if(url.searchParams.getAll('id').length!==1)fail('معرف غير صالح',400)
+  const ctx={actor:id,admin,day,now}
+  if(path==='api/v2/project'){if(post)fail('طريقة غير مقبولة',405);return json(await ownProject(db,C,ctx,key))}
+  if(path==='api/v2/project-review'){if(!post)fail('طريقة غير مقبولة',405);return json(await recordProjectReview(db,C,ctx,key,body))}
+  return json(await ownDraft(db,C,ctx,key,post?body:null))
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
  if(['api/v2/assessment/start','api/v2/assessment/submit'].includes(path)){
  if(!post)fail('طريقة غير مقبولة',405)
  try{

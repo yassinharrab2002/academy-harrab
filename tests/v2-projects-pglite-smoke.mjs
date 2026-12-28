@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {ownProject,ownDraft,recordProjectReview,projectOverview} from '../server/v2/project-workspace.mjs';
+if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE to an isolated PGlite package entry');
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),pg=new PGlite();
+try{
+ await pg.exec(`CREATE TABLE users(id text PRIMARY KEY,blocked integer NOT NULL DEFAULT 0,plan text NOT NULL DEFAULT '',expires integer NOT NULL DEFAULT 0,bonus integer NOT NULL DEFAULT 0);
+ CREATE TABLE records(kind text,id text,data text NOT NULL,PRIMARY KEY(kind,id));
+ CREATE TABLE usage(uid text,day text,spent integer,until integer,PRIMARY KEY(uid,day));
+ CREATE TABLE drafts(uid text,item text,versions text,updated integer,PRIMARY KEY(uid,item));
+ CREATE TABLE activity(uid text,kind text,item text,value text,stamp integer,PRIMARY KEY(uid,kind,item));
+ INSERT INTO users(id) VALUES('s'),('other');
+ INSERT INTO usage VALUES('s','2026-12-28',15,1015),('other','2026-12-28',15,1015);`);
+ const adapter=conn=>({prepare(sql){let i=0,args=[];const query=sql.replaceAll('?',()=>'$'+(++i)),run=()=>conn.query(query,args);return {bind(...v){args=v;return this},run,async first(){return (await run()).rows[0]},async all(){return {results:(await run()).rows}}}}});
+ const db={...adapter(pg),withTransaction:fn=>pg.transaction(tx=>fn(adapter(tx)))};
+ const course={projects:{0:{desc:'Create a calculator',starter:'print(1)',solution:'SECRET',tests:'SECRET'}},units:[['Arithmetic']]};
+ const ctx={actor:'s',now:1000,day:'2026-12-28',admin:false},other={...ctx,actor:'other'};
+ const p=await ownProject(db,course,ctx,'0');assert.equal(p.starter,'print(1)');assert.equal(p.selfReviewed,false);assert.doesNotMatch(JSON.stringify(p),/SECRET/);
+ let current=await ownDraft(db,course,ctx,'p0');assert.deepEqual(current.versions,[]);
+ const first=current.revision;
+ for(const code of ['one','two','three','four'])current=await ownDraft(db,course,ctx,'p0',{code,expectedRevision:current.revision});
+ assert.deepEqual(current.versions.map(v=>v.code),['four','three','two']);
+ await assert.rejects(ownDraft(db,course,ctx,'p0',{code:'lost',expectedRevision:first}),/DRAFT_CHANGED/);
+ assert.deepEqual((await ownDraft(db,course,other,'p0')).versions,[]);
+ const mark=await recordProjectReview(db,course,ctx,'0',{reviewed:true});assert.equal(mark.verifiedGrade,false);assert.equal((await projectOverview(db,course,'s')).reviewed,1);assert.equal((await projectOverview(db,course,'other')).reviewed,0);
+ await recordProjectReview(db,course,ctx,'0',{reviewed:false});assert.equal((await projectOverview(db,course,'s')).reviewed,0);
+ await pg.query("INSERT INTO records VALUES('project','0',$1)",[JSON.stringify({hidden:true})]);
+ await assert.rejects(ownProject(db,course,ctx,'0'),/PROJECT_UNAVAILABLE/);
+ await assert.rejects(ownDraft(db,course,ctx,'p0'),/PROJECT_UNAVAILABLE/);
+ assert.equal((await projectOverview(db,course,'s')).projects.length,0);
+ await assert.rejects(ownDraft(db,course,{...ctx,now:1015},'lab'),/STUDY_SESSION_REQUIRED/);
+ assert.equal((await pg.query("SELECT count(*)::int n FROM drafts WHERE uid='s'")).rows[0].n,1);
+ console.log('PROJECT_SQL_PRIVATE_DRAFT_CAS_RETENTION_METER_HIDE_OK');
+}finally{await pg.close()}
