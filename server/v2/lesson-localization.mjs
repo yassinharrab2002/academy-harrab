@@ -24,3 +24,8 @@ export function localizedDisplayFields(lesson,locale,entry){
  const fallback=locale==='en'&&learnerTextFields.some(k=>display[k]?.trim()&&languages[k]==='ar');
  return {display,languages,fallback};
 }
+
+export function localizedUnitTitle(course,index,locale){
+ const original=course?.units?.[index]?.[0],entry=course?.translations?.en?.units?.[index];
+ return locale==='en'&&entry&&entry.source===original&&typeof entry.text==='string'&&entry.text.trim()&&entry.text.length<=160?entry.text:original;
+}

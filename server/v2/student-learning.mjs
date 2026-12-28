@@ -1,3 +1,4 @@
+import {englishTranslation,localizedUnitTitle} from './lesson-localization.mjs';
 import {currentLessonInventory} from './curriculum-draft.mjs';
 const bounded=(v,max=1e9)=>Number.isSafeInteger(Number(v))&&Number(v)>=0?Math.min(Number(v),max):0;
 const title=(v,n=160)=>String(v??'').trim().slice(0,n);
@@ -19,11 +20,11 @@ export function buildLearningModel({parts,unitTitles,edits,activity,days,limit,s
  const rawGoal=Number(activity.find(x=>x.kind==='goal'&&x.item==='weekly')?.value),goal=Number.isSafeInteger(rawGoal)&&rawGoal>=1&&rawGoal<=10080?rawGoal:null;
  return {day,units,total:visible.length,completed:done.size,practiced:practiced.size,completeUnits:units.filter(u=>u.status==='complete').length,percent:visible.length?Math.round(done.size/visible.length*100):0,next,admin:admin===true,plan:plan?title(plan.name,80):null,daily:{limitSeconds:maxSeconds,spentSeconds:used,remainingSeconds:Math.max(0,maxSeconds-used)},week,weekMinutes,goal,assessment:{attempts:bounded(assessment?.attempts),passedUnits:Math.min(parts.length,bounded(assessment?.passed_units))}};
 }
-export async function readLearningModel(db,{id,course,limit,admin,plan,day,spent}){
+export async function readLearningModel(db,{id,course,limit,admin,plan,day,spent,locale='ar'}){
  const rows=async(sql,...args)=>(await (args.length?db.prepare(sql).bind(...args):db.prepare(sql)).all()).results;
  const edits=await rows("SELECT id,data::jsonb->>'title' title,(data::jsonb->>'unit')::int unit,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson' ORDER BY id LIMIT 5001");
  const titleEdits=await rows("SELECT id,data::jsonb->'fields'->>0 title FROM records WHERE kind='unit' ORDER BY id LIMIT 501");
- const unitTitles=course.parts.map((_,i)=>title(course.units?.[i]?.[0]));
+ const unitTitles=course.parts.map((_,i)=>title(localizedUnitTitle(course,i,locale)));
  for(const e of titleEdits)if(/^(0|[1-9][0-9]*)$/.test(e.id)&&Number(e.id)<unitTitles.length)unitTitles[Number(e.id)]=title(e.title);
  // These activity kinds are bounded by the visible curriculum and one weekly goal/last marker.
  // Do not read notes, source code, answers, drafts or another account's activity.
@@ -33,6 +34,7 @@ export async function readLearningModel(db,{id,course,limit,admin,plan,day,spent
  const days=dayList.map(d=>usage.find(x=>x.day===d)??{day:d,seconds:0});
  const assessment=await db.prepare('SELECT count(*)::int attempts,count(DISTINCT unit) FILTER (WHERE score>=threshold)::int passed_units FROM attempts WHERE uid=? AND unit>=0 AND unit<?').bind(id,course.parts.length).first();
  const exams=await rows('SELECT unit,count(*)::int attempts,bool_or(score>=threshold) passed FROM attempts WHERE uid=? AND unit>=0 AND unit<? GROUP BY unit ORDER BY unit',id,course.parts.length);
- const model=buildLearningModel({parts:course.parts,unitTitles,edits,activity,days,limit,spent,admin,plan,assessment,day});
+ const parts=locale==='en'?course.parts.map(part=>part.map(l=>({...l,title:englishTranslation(l,course.translations?.en?.lessons?.[l.id])?.title??l.title}))):course.parts;
+ const model=buildLearningModel({parts,unitTitles,edits,activity,days,limit,spent,admin,plan,assessment,day});
  return {...model,skillEvidence:exams.flatMap(r=>{const unit=model.units.find(u=>u.index===r.unit);return unit?[{title:unit.title,attempts:r.attempts,passed:r.passed===true}]:[]})};
 }

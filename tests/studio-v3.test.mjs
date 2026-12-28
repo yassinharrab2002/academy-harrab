@@ -41,3 +41,5 @@ test('English lesson text is bound to original source, cannot expose answer or t
  assert.equal(readerCatalog([[l]],[['وحدة']],[],[],[],'en',{lessons:{a:en},units:{0:{source:'وحدة',text:'Unit'}}}).units[0].lessons[0].title,'First line');
  assert.match(lessonReaderScript,/English translation has not been published/);assert.match(lessonReaderScript,/body\.dir=body\.lang/);new Function(lessonReaderScript);
 });
+
+test('all 24 reference articles have English explanations, tips, exercises and self-checks',async()=>{const {referenceEnglish}=await import('../server/product/reference-en.mjs');assert.equal(referenceEnglish.length,24);for(const r of referenceEnglish){assert.equal(r.length,9);assert.ok(r.every(v=>typeof v==='string'&&v.trim()&&!/\p{Script=Arabic}/u.test(v)));assert.notEqual(r[6],r[7])}});

@@ -1,3 +1,4 @@
+import {localizedUnitTitle} from './lesson-localization.mjs';
 import {visibleAssessmentQuestion,localizedReview} from './assessment-localization.mjs';
 import {verifiedV2StudyContext} from './study-lease.mjs';
 import {assertActiveExam,unitAllowed,activeToolMetadata} from './active-tools.mjs';
@@ -115,21 +116,21 @@ export async function submitAssessment(db,course,ctx,input){
   return {...receipt,replayed:false};
  });
 }
-export async function assessmentOverview(db,course,actor){
+export async function assessmentOverview(db,course,actor,locale='ar'){
  const rows=async(sql,...args)=>(await (args.length?db.prepare(sql).bind(...args):db.prepare(sql)).all()).results;
  const settings=await rows("SELECT id,data FROM records WHERE kind='exam' ORDER BY id LIMIT 501");
  const unitTitles=await rows("SELECT id,data::jsonb->'fields'->>0 title FROM records WHERE kind='unit' ORDER BY id LIMIT 501");
  const aggregates=await rows('SELECT unit,count(*)::int attempts,max(attempt)::int last_attempt,max(score)::int best_score,bool_or(score>=threshold) passed FROM attempts WHERE uid=? AND unit>=0 AND unit<? GROUP BY unit ORDER BY unit',actor,course.parts.length);
  const recent=await rows('SELECT unit,attempt,stamp,score,threshold FROM attempts WHERE uid=? ORDER BY stamp DESC,attempt DESC LIMIT 30',actor);
  const units=course.parts.map((_,i)=>{
-  const record=settings.find(r=>r.id===String(i)),policy=normalizeExamPolicy(record?parse(record.data):{}),a=aggregates.find(r=>r.unit===i),title=unitTitles.find(r=>r.id===String(i))?.title??course.units?.[i]?.[0];
+  const record=settings.find(r=>r.id===String(i)),policy=normalizeExamPolicy(record?parse(record.data):{}),a=aggregates.find(r=>r.unit===i),title=unitTitles.find(r=>r.id===String(i))?.title??localizedUnitTitle(course,i,locale);
   return {unit:i,title:String(title??'').slice(0,160),attempts:a?.attempts??0,lastAttempt:a?.last_attempt??0,bestScore:a?.best_score??null,passed:a?.passed===true,threshold:policy.threshold,tries:policy.tries,enabled:policy.enabled,available:policy.enabled&&(!policy.tries||Number(a?.last_attempt??0)<policy.tries)};
  });
  return {units,recent,totalAttempts:aggregates.reduce((n,a)=>n+Number(a.attempts),0),passedUnits:units.filter(u=>u.passed).length};
 }
 
-export async function activeAssessmentOverview(db,course,uid,now){
- const a=await activeToolMetadata(db,uid,now),state=await assessmentOverview(db,course,uid);
+export async function activeAssessmentOverview(db,course,uid,now,locale='ar'){
+ const a=await activeToolMetadata(db,uid,now),state=await assessmentOverview(db,course,uid,locale);
  const units=state.units.filter(u=>unitAllowed(a,u.unit,['catalog','exams'],now)&&a.runtime.engine.examPolicyFingerprints.has(String(u.unit)));
  const limit=a.account.profile?.limits.examAttempts??null;
  for(const u of units){if(limit!==null){u.tries=u.tries?Math.min(u.tries,limit):limit;u.available=u.available&&limit>0&&u.lastAttempt<limit}}

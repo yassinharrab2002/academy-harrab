@@ -22,7 +22,7 @@ export function readerCatalog(parts,units,edits,unitEdits,activity,locale,transl
  const map=new Map(unitEdits.filter(r=>/^(0|[1-9][0-9]*)$/.test(r.id)).map(r=>[Number(r.id),r.title]));
  return {units:parts.map((part,i)=>{
   const order=new Map(part.map((l,j)=>[l.id,j]));
-  return {index:i,title:clipped(map.get(i)??(locale==='en'&&translations?.units?.[i]?.source===units?.[i]?.[0]?translations.units[i].text:units?.[i]?.[0]),160),lessons:inventory.filter(l=>l.unit===i).sort((a,b)=>(order.get(a.id)??1e6)-(order.get(b.id)??1e6)||a.id.localeCompare(b.id,undefined,{numeric:true})).map(l=>({id:l.id,title:englishTitle(l),done:done.has(l.id),...(locale?{titleLanguage:lessonLanguage(englishTitle(l))}:{})}))};
+  return {index:i,title:clipped(map.get(i)??(locale==='en'&&translations?.units?.[i]&&translations.units[i].source===units?.[i]?.[0]?translations.units[i].text:units?.[i]?.[0]),160),lessons:inventory.filter(l=>l.unit===i).sort((a,b)=>(order.get(a.id)??1e6)-(order.get(b.id)??1e6)||a.id.localeCompare(b.id,undefined,{numeric:true})).map(l=>({id:l.id,title:englishTitle(l),done:done.has(l.id),...(locale?{titleLanguage:lessonLanguage(englishTitle(l))}:{})}))};
  }).filter(u=>u.lessons.length),last};
 }
 export function validateReaderProgress(v){

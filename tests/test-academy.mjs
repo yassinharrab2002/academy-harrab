@@ -148,7 +148,7 @@ await call('api/admin/v2/access-preview?uid=s','s',null,403)
 // Regression coverage for the redesigned portal and reference center.
 for(const p of ['study','exams','roadmap','portfolio','library','reference?id=0','certificates','admin/analytics'])await call(p,'',null,302)
 for(const p of ['study','exams','roadmap','portfolio','library','certificates'])assert.match(await call(p,'s'),/aria-label="Harrab Cloud Academy"/)
-for(let i=0;i<24;i++)assert.match(await call('reference?id='+i,'s'),/referenceQuiz/)
+for(let i=0;i<24;i++){assert.match(await call('reference?id='+i,'s'),/referenceQuiz/);const en=await call('reference?id='+i+'&lang=en','s');assert.match(en,/Check your understanding/);assert.match(en,/Copy code/)}
 await call('reference?id=24','s',null,404)
 await call('reference?id=invalid','s',null,404)
 assert.match(await call('library?q=JSON','s'),/JSON/)
