@@ -30,3 +30,11 @@ test('editor is real local Monaco with explicit fallback, restricted terminal an
  const h=renderLocalIDE('en',false);assert.match(h,/data-cloud-ide/);assert.match(h,/data-ide-tabs/);assert.match(h,/Cloud saving is not permitted/);assert.match(h,/Saved project sessions/);
  assert.match(ideScript,/academy-editor\//);assert.match(ideScript,/editor\.create/);assert.match(ideScript,/e\.origin!=='null'/);assert.match(ideScript,/sandbox','allow-scripts'/);assert.match(ideScript,/python -m unittest discover/);assert.match(ideScript,/application\/zip/);assert.doesNotMatch(ideScript,/innerHTML|eval\(|https?:\/\//);new Function(ideScript);assert.match(ideCSS,/@media/);
 });
+
+test('offline tutor chooses bounded local hints without any source upload or generated answer',async()=>{
+ const {tutorRules,selectTutorRule}=await import('../server/product/ide-tutor.mjs');
+ assert.equal(selectTutorRule('Traceback: NameError: bad',false,false,tutorRules),'NameError');
+ assert.equal(selectTutorRule('TabError: inconsistent',false,false,tutorRules),'IndentationError');
+ assert.equal(selectTutorRule('',false,true,tutorRules),'Timeout');assert.equal(selectTutorRule('',true,false,tutorRules),'Success');
+ for(const hints of Object.values(tutorRules)){assert.equal(hints.length,2);assert.ok(hints.every(h=>h.length===2))}
+});
