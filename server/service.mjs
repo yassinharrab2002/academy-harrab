@@ -1,3 +1,5 @@
+import {MEDIA_LIMIT,readMediaLibrary,storeMedia,getMedia,deleteMedia} from './product/media-library.mjs';
+import {renderMediaLibrary,mediaLibraryScript} from './product/media-library-ui.mjs';
 import {ownerNotices,ownerNoticeAction,studentNotices,markNoticeRead} from './product/notices.mjs';
 import {renderOwnerNotices,renderStudentNotices,noticesScript,noticesCSS} from './product/notices-ui.mjs';
 import {referenceEnglish} from './product/reference-en.mjs';
@@ -217,6 +219,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-curriculum-builder.js')return send(curriculumBuilderScript,'text/javascript')
  if(path==='academy-curriculum-builder.css')return send(curriculumBuilderCSS,'text/css')
+ if(path==='academy-media-library.js')return send(mediaLibraryScript,'text/javascript')
  if(path==='academy-notices.js')return send(noticesScript,'text/javascript')
  if(path==='academy-notices.css')return send(noticesCSS,'text/css')
  if(path==='academy-study-calendar.js')return send(studyCalendarScript,'text/javascript')
@@ -331,6 +334,18 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(runtime?.enabled&&path==='settings'){const membership=await subscriptionState(db,id,now);if(membership.mode==='native')plan=runtime.engine.nativePlans.get(membership.profile.slice(5));else if(membership.profile==='free')plan=null}
  const limit=((plan?.minutes??cfg.minutes)+user.bonus)*60
  const used=()=>q('SELECT * FROM usage WHERE uid=? AND day=?',id,day).first()
+ if(path==='api/admin/product/media-upload'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(req.headers.get('origin')!==url.origin)fail('Forbidden',403);
+  if(!post||req.headers.get('content-type')!=='application/octet-stream'||url.searchParams.getAll('filename').length!==1||[...url.searchParams.keys()].some(k=>k!=='filename'))fail('INVALID_MEDIA',400);
+  if(Number(req.headers.get('content-length')||0)>MEDIA_LIMIT)fail('MEDIA_TOO_LARGE',413);
+  try{return json(await storeMedia(db,id,now,url.searchParams.get('filename'),Buffer.from(await req.arrayBuffer())))}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='api/admin/product/media-download'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(post||url.searchParams.getAll('id').length!==1||[...url.searchParams.keys()].some(k=>k!=='id'))fail('INVALID_QUERY',400);
+  try{const m=await getMedia(db,id,key);return new Response(req.method==='HEAD'?null:m.data,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(m.filename),'Content-Length':String(m.bytes),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
  let body={}
  if(post){
  if(req.headers.get('origin')!==url.origin||req.headers.get('content-type')!=='application/json')fail('طلب غير مسموح',403)
@@ -481,6 +496,17 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
   return send(head+'<title>Academy 2.0 | Curriculum studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumOverview({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);if(e?.code==='23505')return send(JSON.stringify({success:false,error:'DUPLICATE_SOURCE_LESSON'}),'application/json',409);throw e}
+ }
+ if(path==='api/admin/product/media-delete'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(!post||url.search)fail('INVALID_QUERY',400);
+  try{return json(await deleteMedia(db,id,now,body))}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='admin/product/media-library'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(post||[...url.searchParams.keys()].some(k=>k!=='lang'||url.searchParams.getAll(k)!==1))fail('INVALID_QUERY',400);
+  try{const m=await readMediaLibrary(db,id),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+  return send(head+'<title>Academy | Media library</title><link rel="stylesheet" href="/academy-product-dashboard.css"><link rel="stylesheet" href="/academy-notices.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderMediaLibrary(m,locale)+'</main><script src="/academy-media-library.js" defer></script></body></html>')}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
  }
  if(path==='api/admin/product/notices'){
   if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);

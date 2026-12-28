@@ -77,6 +77,12 @@ try{
  assert.match(await (await request('/notifications?lang=en',studentIdentity)).text(),/Fixture private notice/);
  assert.equal((await request('/api/product/notice-read',studentIdentity,'POST',{id:drafted.id})).status,200);
  assert.match(await (await request('/notifications?lang=en',studentIdentity)).text(),/data-notice-read>Read/);
+ const mediaUpload=(who,site=origin)=>serve(new Request(origin+'/api/admin/product/media-upload?filename=notes.txt',{method:'POST',headers:{origin:site,'content-type':'application/octet-stream'},body:Buffer.from('isolated private media')}),db,who,now);
+ assert.equal((await mediaUpload(studentIdentity)).status,403);assert.equal((await mediaUpload(ownerIdentity,'https://foreign.invalid')).status,403);
+ const uploaded=await mediaUpload(ownerIdentity);assert.equal(uploaded.status,200);const file=await uploaded.json();
+ assert.equal((await request('/api/admin/product/media-download?id='+file.id,studentIdentity)).status,403);
+ const downloaded=await request('/api/admin/product/media-download?id='+file.id,ownerIdentity);assert.equal(downloaded.status,200);assert.match(downloaded.headers.get('content-disposition'),/attachment/);assert.equal(await downloaded.text(),'isolated private media');
+ const deleted=await request('/api/admin/product/media-delete',ownerIdentity,'POST',{id:file.id,sha256:file.sha256});assert.equal(deleted.status,200);assert.equal((await request('/api/admin/product/media-download?id='+file.id,ownerIdentity)).status,404);
  await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[owner]);assert.equal((await request('/admin/product/overview',ownerIdentity)).status,403);
  console.log('ACADEMY_PRODUCT_OWNER_REAL_POSTGRES_ROUTES_AGGREGATES_OK');
  console.log('ACADEMY_IDE_REAL_POSTGRES_ISOLATION_HISTORY_LEASE_OK');

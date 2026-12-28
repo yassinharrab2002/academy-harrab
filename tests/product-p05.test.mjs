@@ -44,3 +44,14 @@ test('authentication observations retain only bounded aggregate events within 24
  const old=authObservationSummary(base+1000);assert.equal(old.login_invalid,1);assert.equal(old.login_success,1);assert.doesNotMatch(JSON.stringify(old),/example.invalid/);
  const later=authObservationSummary(base+24*3600000);assert.equal(later.login_invalid,0);
 });
+
+test('media library accepts bounded safe file signatures only and downloads private files',async()=>{
+ const {inspectMedia,MEDIA_LIMIT}=await import('../server/product/media-library.mjs');
+ assert.equal(inspectMedia('notes.txt',Buffer.from('Hello')).mime,'text/plain');
+ assert.throws(()=>inspectMedia('../notes.txt',Buffer.from('x')),/INVALID_MEDIA/);
+ assert.throws(()=>inspectMedia('page.html',Buffer.from('<script>unsafe</script>')),/UNSUPPORTED_MEDIA/);
+ assert.throws(()=>inspectMedia('fake.png',Buffer.from('fake')),/UNSUPPORTED_MEDIA/);
+ assert.throws(()=>inspectMedia('large.txt',Buffer.alloc(MEDIA_LIMIT+1)),/INVALID_MEDIA/);
+ const {renderMediaLibrary,mediaLibraryScript}=await import('../server/product/media-library-ui.mjs');
+ const html=renderMediaLibrary({files:[{id:'media-a',sha256:'a'.repeat(64),filename:'notes.txt',mime:'text/plain',bytes:5}],limit:MEDIA_LIMIT,quota:2*MEDIA_LIMIT,count:1,bytes:5},'en');assert.match(html,/api\/admin\/product\/media-download/);assert.match(html,/remain owner-only/);new Function(mediaLibraryScript);
+});

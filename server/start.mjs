@@ -1,3 +1,4 @@
+import {MEDIA_LIMIT,requireMediaOwner} from './product/media-library.mjs';
 import {editorAsset,serveEditorAsset} from './product/ide-assets.mjs';
 import {IDE_FRAME,ideCsp,serveIdeFrame} from './product/ide-runtime.mjs';
 import {fontFile,serveFont} from './product/fonts.mjs';
@@ -27,6 +28,7 @@ async function boot(){
  await setupOwner(pool,env.ADMIN_EMAIL,env.ADMIN_PASSWORD)
  delete env.DB_BOOTSTRAP_URL;delete env.ADMIN_PASSWORD;delete env.COURSE_KEY;delete env.DATABASE_URL
  const db=adapter(pool)
+ let mediaRequests=0;
  async function route(input){
  if(!['GET','POST','HEAD'].includes(input.method))return new Response('',{status:405})
  if(!input.url.startsWith('/')||input.url.startsWith('//'))return new Response('',{status:400})
@@ -41,13 +43,21 @@ async function boot(){
  await pool.query('SELECT 1 FROM academy.schema_history LIMIT 1')
  return Response.json({ok:true})
  }
- let body
+ let body,uploadIdentity=null
  if(input.method==='POST'){
  if(input.headers.origin!==origin)return new Response('Forbidden',{status:403})
+ const mediaUpload=url.pathname==='/api/admin/product/media-upload';
+ if(mediaUpload){
+   if(input.headers['content-type']!=='application/octet-stream')return new Response('Unsupported media type',{status:415});
+   const request=new Request(url,{headers:{cookie:input.headers.cookie||''}});
+   uploadIdentity=await identity(pool,request);if(!uploadIdentity)return new Response('Unauthorized',{status:401});
+   try{await requireMediaOwner(db,uploadIdentity.userId)}catch{return new Response('Forbidden',{status:403})}
+   if(Number(input.headers['content-length']||0)>MEDIA_LIMIT)return new Response('Too large',{status:413});
+ }
  const chunks=[];let size=0
  for await(const chunk of input){
  size+=chunk.length
- if(size>210000)return new Response('Too large',{status:413})
+ if(size>(mediaUpload?MEDIA_LIMIT:210000))return new Response('Too large',{status:413})
  chunks.push(chunk)
  }
  body=Buffer.concat(chunks)
@@ -63,10 +73,12 @@ async function boot(){
  if(kind==='password/change')return changePassword(pool,req)
  if(kind==='sessions/revoke-others')return revokeOtherSessions(pool,req)
  if(['login','logout','register'].includes(kind))return auth(pool,req,kind)
- return serve(req,db,await identity(pool,req))
+ return serve(req,db,uploadIdentity||await identity(pool,req))
  }
  const server=http.createServer(async (input,res)=>{
+ const mediaPost=input.method==='POST'&&input.url?.split('?')[0]==='/api/admin/product/media-upload';let mediaSlot=false;
  try{
+ if(mediaPost){if(mediaRequests>=2){res.writeHead(429,{'cache-control':'no-store'});res.end('Try later');return}mediaRequests++;mediaSlot=true}
  const r=await route(input)
  const headers=Object.fromEntries(r.headers)
  const responsePath=new URL(input.url,origin).pathname
@@ -91,7 +103,7 @@ async function boot(){
   bytes=Buffer.from(decorateAcademyDocument(bytes.toString('utf8'),path,{locale,status:r.status}))
  }
  res.writeHead(r.status,headers);res.end(input.method==='HEAD'?undefined:bytes)
- }catch(e){console.error('Request failed:',e.code||e.name);if(res.headersSent){res.destroy();return}res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}
+ }catch(e){console.error('Request failed:',e.code||e.name);if(res.headersSent){res.destroy();return}res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}finally{if(mediaSlot)mediaRequests--}
  })
  server.requestTimeout=30000
  server.listen(port,env.BIND_ADDRESS||'0.0.0.0',()=>console.log('academy ready on port',port))
