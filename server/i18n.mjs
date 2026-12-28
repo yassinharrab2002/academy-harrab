@@ -18,8 +18,10 @@ export function t(locale,key){
 export function languageResponse(req){
  if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin)return new Response('Forbidden',{status:403})
  return req.text().then(body=>{
- const lang=new URLSearchParams(body).get('lang')
+ const form=new URLSearchParams(body),lang=form.get('lang')
  if(!locales.includes(lang))return new Response('Invalid language',{status:400})
- return new Response(null,{status:303,headers:{Location:'/','Set-Cookie':'academy_lang='+lang+'; Path=/; Secure; SameSite=Lax; Max-Age=31536000','Cache-Control':'no-store'}})
+ const allowed=new Set(['/','/courses','/about','/practice','/login','/register','/logout','/dashboard','/learn','/study','/roadmap','/lab','/library','/reference','/portfolio','/exams','/certificates','/account','/settings','/notifications','/achievements','/help','/admin','/admin/overview','/admin/analytics','/admin/certificates','/admin/v2/overview','/admin/v2/students','/admin/v2/access','/admin/v2/plans','/admin/v2/curriculum-import','/admin/v2/releases','/admin/v2/activation','/admin/v2/subscriptions','/admin/v2/support','/admin/v2/platform-settings','/admin/v2/curriculum']);
+ const requested=form.get('returnTo'),destination=allowed.has(requested)?requested:'/';
+ return new Response(null,{status:303,headers:{Location:destination,'Set-Cookie':'academy_lang='+lang+'; Path=/; Secure; SameSite=Lax; Max-Age=31536000','Cache-Control':'no-store'}})
  })
 }
