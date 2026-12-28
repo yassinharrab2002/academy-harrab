@@ -150,10 +150,18 @@ CREATE TABLE v2_platform_settings_versions (
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
  saved_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Immutable preparation snapshots; never an activation authority.
+CREATE TABLE v2_release_candidates (
+ id text PRIMARY KEY CHECK(id ~ '^release-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'),
+ digest text NOT NULL UNIQUE CHECK(digest ~ '^[a-f0-9]{64}$'),
+ snapshot jsonb NOT NULL CHECK(jsonb_typeof(snapshot)='object'),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE v2_policy_audit (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
- action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore','platform_settings_draft')),
+ action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore','platform_settings_draft','release_prepare')),
  target text NOT NULL CHECK(length(target) BETWEEN 1 AND 130),
  prior_revision bigint NOT NULL CHECK(prior_revision>=0),
  next_revision bigint NOT NULL CHECK(next_revision>prior_revision),

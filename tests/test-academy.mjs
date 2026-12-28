@@ -112,6 +112,13 @@ assert.equal(settingsDraft.data.activated,false)
 assert.equal((await pool.query('SELECT count(*) n FROM v2_platform_settings_versions')).rows[0].n,1)
 assert.equal((await pool.query('SELECT enabled FROM v2_access_config WHERE singleton')).rows[0].enabled,false)
 console.log('ACADEMY_V2_PLATFORM_SETTINGS_DRAFT_ONLY_OK')
+const releaseReview=await call('api/admin/v2/releases','o')
+assert.equal(releaseReview.ready,false)
+assert.ok(releaseReview.blockers.includes('LEGACY_LESSONS_NOT_MAPPED'))
+assert.equal((await pool.query('SELECT count(*) n FROM v2_release_candidates')).rows[0].n,0)
+await call('api/admin/v2/releases','o',{digest:'a'.repeat(64),reason:'Incomplete candidate must fail'},409)
+console.log('ACADEMY_V2_RELEASE_REVIEW_BLOCKS_INCOMPLETE_OK')
+
 
 
 

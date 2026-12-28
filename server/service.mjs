@@ -1,3 +1,5 @@
+import {nativeTrackChoices,reviewRelease} from './v2/release-candidate.mjs'
+import {renderReleaseReview,releaseReviewScript} from './v2/release-ui.mjs'
 import {readPlatformSettings,savePlatformSettings} from './v2/platform-settings.mjs'
 import {renderPlatformSettings,platformSettingsScript} from './v2/platform-settings-ui.mjs'
 import {localeOf} from './i18n.mjs'
@@ -173,6 +175,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
+ if(path==='academy-v2-release.js')return send(releaseReviewScript,'text/javascript')
  if(path==='academy-v2-platform-settings.js')return send(platformSettingsScript,'text/javascript')
  if(path==='academy-v2-curriculum.js')return send(curriculumEditorScript,'text/javascript')
  if(path==='academy-sw.js')return send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate'||e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>new Response('<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Academy Harrab</title><h1>لا يوجد اتصال بالإنترنت</h1><p>أعد الاتصال لمتابعة التعلم بأمان.</p><a href=\"/\">إعادة المحاولة</a></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})))});",'text/javascript')
@@ -207,7 +210,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
@@ -227,6 +230,20 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(['admin/v2/releases','api/admin/v2/releases'].includes(path)){
+ if(!admin||user.blocked)fail('للإدارة فقط',403)
+ try{
+  if([...url.searchParams.keys()].some(k=>k!=='lang'))fail('طلب غير صالح',400)
+  if(post){
+   if(!path.startsWith('api/'))fail('طريقة غير مقبولة',405)
+   return json({success:true,data:await reviewRelease(db,id,C.parts,body)})
+  }
+  const state=await reviewRelease(db,id,C.parts)
+  if(path.startsWith('api/'))return json(state)
+  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+  return send(head+'<title>Academy 2.0 | Release review</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderReleaseReview(state,locale)+'</main><script src="/academy-v2-release.js" defer></script></body></html>')
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(['admin/v2/platform-settings','api/admin/v2/platform-settings'].includes(path)){
  if(!admin||user.blocked)fail('للإدارة فقط',403)
@@ -304,7 +321,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(!admin)fail('للإدارة فقط',403)
  if(!post)fail('طريقة غير مقبولة',405)
  try{
- const tracks=curriculumTrackChoices(C.tracks||[],await list('track'))
+ const tracks=[...curriculumTrackChoices(C.tracks||[],await list('track')),...await nativeTrackChoices(db)]
  return json({success:true,data:await saveDraftPolicy(db,id,body,tracks)})
  }catch(e){
  if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status)
@@ -314,7 +331,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='admin/v2/access'||path==='api/admin/v2/access'){
  if(!admin)fail('للإدارة فقط',403)
  if(post)fail('الواجهة للقراءة فقط حاليًا',405)
- const tracks=curriculumTrackChoices(C.tracks||[],await list('track'))
+ const tracks=[...curriculumTrackChoices(C.tracks||[],await list('track')),...await nativeTrackChoices(db)]
  const state=await readAccessFoundation(db,plans,tracks)
  if(path==='api/admin/v2/access')return json(state)
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
