@@ -10,7 +10,7 @@ const deny=reason=>({allowed:false,reason});
 export function verifyCandidate(row){
  if(!row||!releaseShape.test(row.id)||!/^[a-f0-9]{64}$/.test(row.digest)||!row.snapshot||snapshotDigest(row.snapshot)!==row.digest)fail('RELEASE_INTEGRITY_FAILED',503);
  const s=row.snapshot;
- if(s.schema!==1||!s.settings||!['available','maintenance'].includes(s.settings.availability)||!['open','closed'].includes(s.settings.registration)||!['visible','hidden'].includes(s.settings.catalog)||!['ar','en'].includes(s.settings.default_locale)||!int(Number(s.settings.revision),1)||!Array.isArray(s.nodes)||!s.nodes.length||s.nodes.length>2000||!Array.isArray(s.policies)||!Array.isArray(s.legacyPlans)||!Array.isArray(s.plans)||!Array.isArray(s.importLinks??[]))fail('RELEASE_STRUCTURE_INVALID',503);
+ if(![1,2].includes(s.schema)||!s.settings||!['available','maintenance'].includes(s.settings.availability)||!['open','closed'].includes(s.settings.registration)||!['visible','hidden'].includes(s.settings.catalog)||!['ar','en'].includes(s.settings.default_locale)||!int(Number(s.settings.revision),1)||!Array.isArray(s.nodes)||!s.nodes.length||s.nodes.length>2000||!Array.isArray(s.policies)||!Array.isArray(s.legacyPlans)||!Array.isArray(s.plans)||!Array.isArray(s.importLinks??[]))fail('RELEASE_STRUCTURE_INVALID',503);
  const nodes=new Map(),source=new Map(),units=new Map(),profiles=new Map();
  for(const n of s.nodes){
   if(!n||!nodeShape.test(n.id)||nodes.has(n.id)||n.archived!==false||!Object.hasOwn(parentKind,n.kind)||!int(Number(n.revision),1))fail('RELEASE_NODE_INVALID',503);
@@ -47,8 +47,9 @@ export function verifyCandidate(row){
   if(!/^(0|[1-9][0-9]{0,2})$/.test(link.source_key)||units.has(link.source_key))fail('RELEASE_UNIT_MAPPING_INVALID',503);
   units.set(link.source_key,n);
  }
- const tracks=[...nodes.values()].filter(n=>n.kind==='track');
- return {id:row.id,digest:row.digest,settings:s.settings,nodes,source,units,tracks,profiles,legacyPlans,nativePlans,trackFor};
+ const tracks=[...nodes.values()].filter(n=>n.kind==='track'),legacyFingerprints=new Map();
+ if(s.schema===2){if(!Array.isArray(s.legacyFingerprints)||s.legacyFingerprints.length>6000)fail('RELEASE_FINGERPRINT_INVALID',503);for(const r of s.legacyFingerprints){if(typeof r.id!=='string'||legacyFingerprints.has(r.id)||!/^[a-f0-9]{64}$/.test(r.digest))fail('RELEASE_FINGERPRINT_INVALID',503);legacyFingerprints.set(r.id,r.digest)}if([...source.keys()].some(id=>!legacyFingerprints.has(id)))fail('RELEASE_FINGERPRINT_INVALID',503)}
+ return {id:row.id,digest:row.digest,schema:s.schema,settings:s.settings,nodes,source,units,tracks,profiles,legacyPlans,nativePlans,legacyFingerprints,trackFor};
 }
 export function effectiveProfile(engine,{user,legacyPlan,assignment=null,now}){
  if(!user||typeof user.id!=='string'||!user.id||user.blocked!==0||!int(now)||!int(Number(user.expires)))return {reason:'ACCOUNT_UNAVAILABLE'};
@@ -153,7 +154,8 @@ export async function readAccessPreview(db,ownerUid,uid,releaseId,now){
 }
 // During incremental integration no legacy learning operation may run under an enabled V2 flag.
 // Explicit account/support/recovery operations are independent of learning entitlements.
+const integratedLearning=new Set(['dashboard','roadmap','learn','api/time','api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress']);
 const nonLearning=new Set(['account','settings','notifications','help','api/me','api/help','api/request','portal.js','gate.js']);
 export function learningRuntimeHeld(config,path,admin){
- return config.enabled===true&&admin!==true&&!nonLearning.has(path);
+ return config.enabled===true&&admin!==true&&!nonLearning.has(path)&&(config.engine?.schema!==2||!integratedLearning.has(path));
 }

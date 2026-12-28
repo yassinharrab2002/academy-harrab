@@ -14,12 +14,13 @@ function canonical(v){
  fail('INVALID_SNAPSHOT');
 }
 export const snapshotDigest=v=>createHash('sha256').update(canonical(v)).digest('hex');
+export const legacyLessonFingerprint=(source,edit)=>snapshotDigest({source:source??null,edit:edit??null});
 export async function nativeTrackChoices(db){
  const {results}=await db.prepare("SELECT id,title_ar,title_en FROM v2_curriculum_nodes WHERE kind='track' AND archived=false ORDER BY position,id LIMIT 501").all();
  if(results.length>500)fail('TRACK_LIMIT');
  return results.map(r=>({id:r.id,label:(r.title_ar||r.title_en).slice(0,160)+' · Academy 2.0'}));
 }
-export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks=[]}){
+export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks=[],legacyFingerprints=null}){
  const blockers=new Set(),note=x=>blockers.add(x);
  const active=sorted(nodes.filter(n=>n.archived===false),'id');
  const ids=new Map(active.map(n=>[n.id,n])),children=new Map(),positions=new Set(),linked=new Set();
@@ -64,7 +65,8 @@ export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inve
   }catch{note('INVALID_PLAN_POLICY')}
  }
  if(!/^[a-f0-9]{64}$/.test(legacyDigest||''))note('LEGACY_FINGERPRINT_REQUIRED');
- const snapshot={schema:1,settings,legacyDigest,importLinks:sorted(importLinks,'node_id'),nodes:active,plans:native,legacyPlans:legacy,policies};
+ const snapshot={schema:legacyFingerprints===null?1:2,settings,legacyDigest,importLinks:sorted(importLinks,'node_id'),nodes:active,plans:native,legacyPlans:legacy,policies};
+ if(legacyFingerprints!==null){const fingerprints=new Map(legacyFingerprints.map(v=>[v.id,v.digest]));if(fingerprints.size!==legacyFingerprints.length||[...linked].some(id=>!(/^[a-f0-9]{64}$/.test(fingerprints.get(id)??''))))note('LEGACY_LESSON_FINGERPRINT_REQUIRED');snapshot.legacyFingerprints=sorted(legacyFingerprints,'id')}
  if(Buffer.byteLength(canonical(snapshot))>10*1024*1024)note('RELEASE_SIZE_LIMIT');
  const report={ready:blockers.size===0,blockers:[...blockers].sort(),counts,legacyLessons:visible.size,unmappedLegacyLessons:missing,requiredProfiles:expected.size,configuredProfiles:policies.length};
  return {report,snapshot,digest:report.ready?snapshotDigest(snapshot):null};
@@ -80,15 +82,16 @@ async function collect(tx,parts){
  const features=await bounded('SELECT profile_key,feature_key,enabled FROM v2_feature_rules ORDER BY profile_key,feature_key',10010);
  const tracks=await bounded('SELECT profile_key,track_id FROM v2_track_rules ORDER BY profile_key,track_id',25000);
  const legacy=await bounded("SELECT kind,id,data FROM records WHERE kind IN ('plan','lesson','track','settings') ORDER BY kind,id",6500);
- const legacyPlans=[],edits=[];
+ const legacyPlans=[],edits=[],lessonEdits=new Map();
  for(const row of legacy){
   let j;try{j=JSON.parse(row.data)}catch{fail('INVALID_LEGACY_RECORD')}
   if(row.kind==='plan')legacyPlans.push({id:row.id,active:j.active===true});
-  if(row.kind==='lesson')edits.push({id:row.id,title:j.title,unit:j.unit,hidden:j.hidden});
+  if(row.kind==='lesson'){edits.push({id:row.id,title:j.title,unit:j.unit,hidden:j.hidden});lessonEdits.set(row.id,j)}
  }
  for(const p of profiles){p.feature_rows=features.filter(r=>r.profile_key===p.profile_key);p.track_rows=tracks.filter(r=>r.profile_key===p.profile_key)}
- const inventory=currentLessonInventory(parts,edits),legacyDigest=snapshotDigest({parts,legacy});
- return examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks});
+ const inventory=currentLessonInventory(parts,edits),legacyDigest=snapshotDigest({parts,legacy}),original=new Map(parts.flat().map(l=>[l.id,l]));
+ const legacyFingerprints=inventory.filter(l=>!l.hidden).map(l=>({id:l.id,digest:legacyLessonFingerprint(original.get(l.id),lessonEdits.get(l.id))}));
+ return examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks,legacyFingerprints});
 }
 export async function reviewRelease(db,actor,parts,input=null){
  if(typeof actor!=='string'||!actor||actor.length>256)fail('OWNER_REQUIRED',403);

@@ -1,3 +1,4 @@
+import {activeLearningSummary,activeReaderCatalog,activeReaderLesson,activeReaderProgress} from './v2/active-learning.mjs'
 import {reserveV2StudyLease} from './v2/study-lease.mjs'
 import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
 import {renderAccessPreview} from './v2/access-preview-ui.mjs'
@@ -494,7 +495,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(path==='dashboard'||path==='roadmap'){
  if(post)fail('طريقة غير مقبولة',405)
- const state=await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0})
+ let state;try{state=runtime?.enabled?await activeLearningSummary(db,id,now,locale):await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0})}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
  const body=path==='dashboard'?renderStudentDashboard(state,locale):renderLearningRoadmap(state,locale)
  return send(head+'<title>Academy Harrab | '+(path==='dashboard'?'Learning dashboard':'Learning path')+'</title><link rel="stylesheet" href="/academy-v2-learning.css"></head><body>'+nav(true)+'<main class="wrap portal">'+body+'</main>'+(path==='roadmap'?'<script src="/academy-v2-roadmap.js" defer></script>':'')+ecosystemFooter(locale)+'</body></html>')
@@ -700,11 +701,18 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(path==='learn'){
  if(post)fail('طريقة غير مقبولة',405)
- if(url.searchParams.get('mode')==='classic')return send(shell.replace('</head>','<link rel="stylesheet" href="/responsive.css"></head>'))
+ if(url.searchParams.get('mode')==='classic'){if(runtime?.enabled)fail('Legacy workspace unavailable for active release',403);return send(shell.replace('</head>','<link rel="stylesheet" href="/responsive.css"></head>'))}
  const wanted=url.searchParams.get('lesson')
  if(wanted!==null&&(!/^[A-Za-z0-9_-]{1,90}$/.test(wanted)||url.searchParams.getAll('lesson').length!==1))fail('درس غير صالح')
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
- return send(head+'<title>Academy Harrab | Learning workspace</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-reader.css"></head><body>'+nav(true)+'<main class="wrap">'+renderLessonReader(locale,wanted)+'</main><script src="/academy-v2-reader.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ return send(head+'<title>Academy Harrab | Learning workspace</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-reader.css"></head><body>'+nav(true)+'<main class="wrap">'+renderLessonReader(locale,wanted,runtime?.enabled===true)+'</main><script src="/academy-v2-reader.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ }
+ if(runtime?.enabled&&['api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress'].includes(path)){
+ try{
+  if(path==='api/v2/learning-catalog'){if(post)fail('طريقة غير مقبولة',405);return json(await activeReaderCatalog(db,id,now,locale))}
+  if(path==='api/v2/lesson'){if(post||url.searchParams.getAll('id').length!==1)fail('طلب غير صالح',400);return json(await activeReaderLesson(db,C,id,key,now,locale))}
+  if(!post)fail('طريقة غير مقبولة',405);return json(await activeReaderProgress(db,C,id,body,now))
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  const meter=await used()
  if(!admin&&(!meter||!Number.isSafeInteger(Number(meter.until))||!Number.isSafeInteger(Number(meter.spent))||meter.until<=now||meter.spent<0||meter.spent>limit))fail('ابدأ جلسة الدراسة من حسابك',402)

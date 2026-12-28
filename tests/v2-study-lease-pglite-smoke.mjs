@@ -16,7 +16,7 @@ try{
  const db={...adapter(pg),withTransaction:fn=>pg.transaction(t=>fn(adapter(t)))};
  const id='release-00000000-0000-0000-0000-000000000001',nodes=['course','track','unit','lesson'].map((kind,i)=>({kind,id:'node-00000000-0000-0000-0000-00000000000'+(i+1),parent_id:i?'node-00000000-0000-0000-0000-00000000000'+i:null,revision:1,archived:false,source_lesson_id:i===3?'a':null,title_ar:'عنوان',title_en:'Title'}));
  const d=defaultDraft();d.revision=1;d.allTracks=true;d.features.catalog=true;d.features.lesson_read=true;d.limits={dailyMinutes:1,monthlyMinutes:1,examAttempts:1};
- const snap={schema:1,settings:{revision:1,registration:'open',availability:'available',catalog:'visible',default_locale:'ar'},nodes,policies:[{policy:d,link:{native:null,legacy:null}}],legacyPlans:[],plans:[],legacyDigest:'a'.repeat(64),importLinks:[]};
+ const snap={schema:2,legacyFingerprints:[{id:'a',digest:'b'.repeat(64)}],settings:{revision:1,registration:'open',availability:'available',catalog:'visible',default_locale:'ar'},nodes,policies:[{policy:d,link:{native:null,legacy:null}}],legacyPlans:[],plans:[],legacyDigest:'a'.repeat(64),importLinks:[]};
  await pg.query('INSERT INTO v2_release_candidates(id,digest,snapshot,actor) VALUES($1,$2,$3,$4)',[id,snapshotDigest(snap),JSON.stringify(snap),'owner']);
  await assert.rejects(pg.query('UPDATE v2_release_candidates SET digest=$1 WHERE id=$2',['b'.repeat(64),id]),/immutable/);
  await assert.rejects(reserveV2StudyLease(db,'student',1798452000),/V2_RUNTIME_DISABLED/);
