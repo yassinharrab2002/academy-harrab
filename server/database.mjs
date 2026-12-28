@@ -65,7 +65,7 @@ export async function migrate(pool,dir=folder){
  await c.query(f.sql)
  await c.query('INSERT INTO academy.schema_history(name,hash) VALUES($1,$2)',[f.name,f.hash])
  }
- const tables=['users','identities','sessions','activity','threads','records','attempts','usage','drafts','journal']
+ const tables=['users','identities','sessions','activity','threads','records','attempts','usage','drafts','journal','v2_access_config','v2_entitlement_profiles','v2_feature_rules','v2_track_rules','v2_user_restrictions','v2_policy_audit']
  for(const name of tables)await c.query('SELECT 1 FROM academy.'+name+' LIMIT 0')
  return files.length
  })

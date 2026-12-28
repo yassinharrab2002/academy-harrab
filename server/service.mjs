@@ -1,4 +1,5 @@
 import {localeOf} from './i18n.mjs'
+import {readAccessFoundation,renderAccessFoundationBody} from './v2/admin-access.mjs'
 import {harrabBrandSvg,academyBrand,workspaceMenu,renderHomeBody,renderPublicBody,decorateAcademyDocument,academyRedesignCSS} from './academy-design.mjs'
 import {ecosystemBar,ecosystemFooter,academyPathways,academyTechnology,academyPlatformCards,localPractice,practiceScript,academyEcosystemCSS} from './ecosystem-ui.mjs'
 import {randomBytes} from 'node:crypto'
@@ -86,11 +87,11 @@ function adminAnalyticsEnglish(days,stats){
 
 
 function adminOverview(users,plans,requests,blocked){
- return top+`<title>إدارة الأكاديمية | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><div class="tag">OWNER CONSOLE</div><h1>إدارة الأكاديمية</h1><p>نظرة عامة على المنصة وإدارة العمليات.</p><a class="btn primary" href="/admin">فتح أدوات الإدارة</a> <a class="btn" href="/admin/analytics">تحليلات الأكاديمية</a></section><section><h2>مؤشرات المنصة</h2><div class="grid">${[['الطلاب',users],['الخطط النشطة',plans],['طلبات الاشتراك',requests],['الحسابات الموقوفة',blocked]].map(([label,value])=>'<article><h3>'+label+'</h3><strong>'+esc(value)+'</strong></article>').join('')}</div></section><section><h2>إدارة العمليات</h2><div class="grid"><article><h3>المحتوى والمناهج</h3><p>إدارة الدروس والوحدات والاختبارات.</p><a href="/admin">أدوات الإدارة</a></article><article><h3>الطلاب والاشتراكات</h3><p>مراجعة الطلبات وإدارة الحسابات.</p><a href="/admin">أدوات الإدارة</a></article><article><h3>الدعم والإعلانات</h3><p>متابعة الرسائل وطلبات المساعدة.</p><a href="/admin">أدوات الإدارة</a></article></div></section></main></body></html>`
+ return top+`<title>إدارة الأكاديمية | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><div class="tag">OWNER CONSOLE</div><h1>إدارة الأكاديمية</h1><p>نظرة عامة على المنصة وإدارة العمليات.</p><a class="btn primary" href="/admin">فتح أدوات الإدارة</a> <a class="btn" href="/admin/analytics">تحليلات الأكاديمية</a> <a class="btn" href="/admin/v2/access">الولوج والخطط 2.0</a></section><section><h2>مؤشرات المنصة</h2><div class="grid">${[['الطلاب',users],['الخطط النشطة',plans],['طلبات الاشتراك',requests],['الحسابات الموقوفة',blocked]].map(([label,value])=>'<article><h3>'+label+'</h3><strong>'+esc(value)+'</strong></article>').join('')}</div></section><section><h2>إدارة العمليات</h2><div class="grid"><article><h3>المحتوى والمناهج</h3><p>إدارة الدروس والوحدات والاختبارات.</p><a href="/admin">أدوات الإدارة</a></article><article><h3>الطلاب والاشتراكات</h3><p>مراجعة الطلبات وإدارة الحسابات.</p><a href="/admin">أدوات الإدارة</a></article><article><h3>الدعم والإعلانات</h3><p>متابعة الرسائل وطلبات المساعدة.</p><a href="/admin">أدوات الإدارة</a></article></div></section></main></body></html>`
 }
 
 function adminOverviewEnglish(users,plans,requests,blocked){
- return top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">')+`<title>Academy administration | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><div class="tag">OWNER CONSOLE</div><h1>Academy administration</h1><p>Platform overview and operations.</p><a class="btn primary" href="/admin">Open admin tools</a> <a class="btn" href="/admin/analytics">Academy analytics</a></section><section><h2>Platform metrics</h2><div class="grid">${[['Students',users],['Active plans',plans],['Subscription requests',requests],['Suspended accounts',blocked]].map(([label,value])=>'<article><h3>'+label+'</h3><strong>'+esc(value)+'</strong></article>').join('')}</div></section><section><h2>Operations</h2><div class="grid"><article><h3>Content and curriculum</h3><p>Manage lessons, units and exams.</p><a href="/admin">Admin tools</a></article><article><h3>Students and subscriptions</h3><p>Review requests and manage accounts.</p><a href="/admin">Admin tools</a></article><article><h3>Support and announcements</h3><p>Review messages and support requests.</p><a href="/admin">Admin tools</a></article></div></section></main></body></html>`
+ return top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">')+`<title>Academy administration | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><div class="tag">OWNER CONSOLE</div><h1>Academy administration</h1><p>Platform overview and operations.</p><a class="btn primary" href="/admin">Open admin tools</a> <a class="btn" href="/admin/analytics">Academy analytics</a> <a class="btn" href="/admin/v2/access">Access and plans 2.0</a></section><section><h2>Platform metrics</h2><div class="grid">${[['Students',users],['Active plans',plans],['Subscription requests',requests],['Suspended accounts',blocked]].map(([label,value])=>'<article><h3>'+label+'</h3><strong>'+esc(value)+'</strong></article>').join('')}</div></section><section><h2>Operations</h2><div class="grid"><article><h3>Content and curriculum</h3><p>Manage lessons, units and exams.</p><a href="/admin">Admin tools</a></article><article><h3>Students and subscriptions</h3><p>Review requests and manage accounts.</p><a href="/admin">Admin tools</a></article><article><h3>Support and announcements</h3><p>Review messages and support requests.</p><a href="/admin">Admin tools</a></article></div></section></main></body></html>`
 }
 
 
@@ -190,7 +191,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
@@ -210,6 +211,14 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(path==='admin/v2/access'||path==='api/admin/v2/access'){
+ if(!admin)fail('للإدارة فقط',403)
+ if(post)fail('الواجهة للقراءة فقط حاليًا',405)
+ const state=await readAccessFoundation(db,plans)
+ if(path==='api/admin/v2/access')return json(state)
+ const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ return send(head+'<title>Academy 2.0 | Harrab Cloud Academy</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderAccessFoundationBody(state,locale)+'</main></body></html>')
  }
  if(path==='admin'&&!admin)fail('للإدارة فقط',403)
  if(path==='account'||path==='admin')return send((locale==='en'?pageEnglish:page)(path==='admin'))

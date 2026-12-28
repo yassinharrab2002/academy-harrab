@@ -5,8 +5,9 @@
   "scripts": {
     "start": "node server/start.mjs",
     "test": "node tests/test-academy.mjs",
-    "check": "node --check server/service.mjs && node --check server/auth.mjs && node --check server/database.mjs && node --check server/start.mjs && node --check tests/test-academy.mjs",
-    "verify": "npm run check && npm test"
+    "check": "node --check server/service.mjs && node --check server/auth.mjs && node --check server/database.mjs && node --check server/start.mjs && node --check tests/test-academy.mjs && node --check server/v2/entitlements.mjs && node --check server/v2/admin-access.mjs",
+    "verify": "npm run check && npm test",
+    "test:v2": "node --test tests/v2-policy.test.mjs"
   },
   "engines": {
     "node": ">=24"

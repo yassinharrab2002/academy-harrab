@@ -1,0 +1,63 @@
+-- Academy 2.0 additive entitlement control; draft only until an independent activation review.
+-- Existing records, users, subscriptions, progress, credentials, and five migrations remain intact.
+CREATE TABLE v2_access_config (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ enabled boolean NOT NULL DEFAULT false,
+ revision bigint NOT NULL DEFAULT 0 CHECK(revision >= 0),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO v2_access_config(singleton) VALUES(true);
+CREATE TABLE v2_entitlement_profiles (
+ profile_key text PRIMARY KEY,
+ plan_id text,
+ record_kind text GENERATED ALWAYS AS (CASE WHEN plan_id IS NULL THEN NULL::text ELSE 'plan'::text END) STORED,
+ revision bigint NOT NULL DEFAULT 0 CHECK(revision >= 0),
+ published boolean NOT NULL DEFAULT false,
+ all_tracks boolean NOT NULL DEFAULT false,
+ daily_minutes integer CHECK(daily_minutes BETWEEN 0 AND 1440),
+ monthly_minutes integer CHECK(monthly_minutes BETWEEN 0 AND 44640),
+ exam_attempts integer CHECK(exam_attempts BETWEEN 0 AND 1000),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ CHECK(daily_minutes IS NULL OR monthly_minutes IS NULL OR monthly_minutes >= daily_minutes),
+ CHECK((profile_key='free' AND plan_id IS NULL) OR (plan_id IS NOT NULL AND plan_id ~ '^[A-Za-z0-9_-]{1,90}$' AND profile_key='plan:'||plan_id)),
+ UNIQUE(plan_id),
+ FOREIGN KEY(record_kind,plan_id) REFERENCES records(kind,id) ON DELETE RESTRICT
+);
+-- No profile is published or seeded with grants; free profile starts closed.
+INSERT INTO v2_entitlement_profiles(profile_key,daily_minutes,monthly_minutes,exam_attempts) VALUES('free',0,0,0);
+CREATE TABLE v2_feature_rules (
+ profile_key text NOT NULL REFERENCES v2_entitlement_profiles(profile_key) ON DELETE CASCADE,
+ feature_key text NOT NULL CHECK(feature_key IN ('catalog','lesson_read','practice','lab','projects','exams','certificates','downloads','notes','drafts')),
+ enabled boolean NOT NULL DEFAULT false,
+ PRIMARY KEY(profile_key,feature_key)
+);
+INSERT INTO v2_feature_rules(profile_key,feature_key)
+SELECT 'free',key FROM unnest(ARRAY['catalog','lesson_read','practice','lab','projects','exams','certificates','downloads','notes','drafts']) AS keys(key);
+CREATE TABLE v2_track_rules (
+ profile_key text NOT NULL REFERENCES v2_entitlement_profiles(profile_key) ON DELETE CASCADE,
+ track_id text NOT NULL CHECK(track_id ~ '^[a-z0-9][a-z0-9_-]{0,79}$'),
+ PRIMARY KEY(profile_key,track_id)
+);
+-- Initial per-user exceptions are restrict-only and cannot grant extra access.
+CREATE TABLE v2_user_restrictions (
+ uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ feature_key text NOT NULL CHECK(feature_key IN ('catalog','lesson_read','practice','lab','projects','exams','certificates','downloads','notes','drafts')),
+ denied boolean NOT NULL DEFAULT true CHECK(denied),
+ expires_at timestamptz,
+ created_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 240),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(uid,feature_key),
+ CHECK(uid<>created_by)
+);
+CREATE TABLE v2_policy_audit (
+ event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate')),
+ target text NOT NULL CHECK(length(target) BETWEEN 1 AND 130),
+ prior_revision bigint NOT NULL CHECK(prior_revision>=0),
+ next_revision bigint NOT NULL CHECK(next_revision>prior_revision),
+ reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 240),
+ changed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX v2_policy_audit_target ON v2_policy_audit(target,event_id);
