@@ -91,6 +91,9 @@ export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',st
  }
  if(status===200&&signedIn&&(studentRoutes.has(safePath)||owner)&&!html.includes('class="wrap academyWorkspace"')){
   const target='<main class="wrap portal">';
+  // Account and legacy Admin use a separate banner ahead of the dynamic main.
+  // Fold the fixed banner into the workspace without changing its original links.
+  if(safePath==='/account'||safePath==='/admin')html=html.replace(/(<section class="wrap academyBanner">[\s\S]*?<\/section>)<main class="wrap portal">/,(_,banner)=>target+banner.replace('class="wrap academyBanner"','class="academyBanner"'));
   if(html.includes(target))html=html.replace(target,'<div class="wrap academyWorkspace">'+workspaceMenu(locale,false,safePath,owner)+'<main class="portal">').replace('</main>','</main></div>');
  }
  // Explicit same-origin locale return paths only; no arbitrary redirect parameters.
@@ -101,12 +104,14 @@ export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',st
   if(!html.includes('academyEcosystemFooter')&&/<\/body>/i.test(html))html=html.replace(/<\/body>/i,ecosystemFooter(locale)+'</body>');
   if(owner)html=html.replace('data-hc-academy="true"','data-hc-academy="true" data-hc-workspace="owner"');
   else if(signedIn&&status===200&&(studentRoutes.has(safePath)||modernReader))html=html.replace('data-hc-academy="true"','data-hc-academy="true" data-hc-workspace="student"');
-  if(signedIn&&status===200&&owner){
-   // Owner links remain in the authenticated owner console, including on mobile.
+  if(signedIn&&status===200&&(owner||studentRoutes.has(safePath)||modernReader)){
+   // Role-specific mobile tabs are nav shortcuts only, never permissions.
    const navStart=html.indexOf('<nav class="academyMobileNav"');
-   if(navStart!==-1){const navEnd=html.indexOf('</nav>',navStart);if(navEnd!==-1)html=html.slice(0,navStart)+'<nav class="academyMobileNav" aria-label="'+t(locale,'Owner shortcuts','اختصارات الإدارة')+'">'+[
+   if(navStart!==-1){const navEnd=html.indexOf('</nav>',navStart);if(navEnd!==-1)html=html.slice(0,navStart)+'<nav class="academyMobileNav" aria-label="'+t(locale,owner?'Owner shortcuts':'Learning shortcuts',owner?'اختصارات الإدارة':'اختصارات التعلم')+'">'+(owner?[
     ['/admin/v2/overview','Overview','الرئيسية'],['/admin/v2/students','Students','الطلاب'],['/admin/v2/curriculum','Curriculum','المنهج'],['/admin/v2/support','Support','الدعم'],['/admin/v2/platform-settings','Settings','الإعدادات']
-   ].map(([href,en,ar])=>'<a href="'+href+'"'+(safePath===href?' aria-current="page"':'')+'>'+routeIcon(href)+'<span>'+t(locale,en,ar)+'</span></a>').join('')+'</nav>'+html.slice(navEnd+6);}
+   ]:[
+    ['/dashboard','Home','الرئيسية'],['/learn','Lessons','الدروس'],['/lab','Lab','المختبر'],['/study','Study','الدراسة'],['/account','Account','حسابي']
+   ]).map(([href,en,ar])=>'<a href="'+href+'"'+(safePath===href?' aria-current="page"':'')+'>'+routeIcon(href)+'<span>'+t(locale,en,ar)+'</span></a>').join('')+'</nav>'+html.slice(navEnd+6);}
   }
  }
  return html;
@@ -184,7 +189,80 @@ html[data-hc-academy] .hc-auth-header-actions .academyLanguage{display:flex}
  .hc-auth-points,.hc-auth-private{display:none!important}
  .hc-auth-form-panel{padding:1.2rem}
 }
-/* Workspace 2.0: fixed layout roles, static footer, compact responsive navigation. */
+html[data-hc-academy] .academyHeader .academyEcosystemBar{display:block!important;position:static!important;inset:auto!important;box-shadow:none!important;border-radius:0!important;padding:0!important}
+html[data-hc-academy] .academyHeader .academyEcosystemBar .wrap{display:flex!important;flex-wrap:nowrap;gap:.15rem;align-items:center;justify-content:flex-start}
+html[data-hc-academy] .academyHeader .academyEcosystemBar a{flex:none;min-height:40px;padding:.3rem .65rem;color:var(--hc-muted)}
+html[data-hc-academy] .academyHeader .academyEcosystemBar a[aria-current=true]{color:var(--hc-ui-action)}
+html[data-hc-academy][data-academy-theme=dark] .academyHeader .academyEcosystemBar a[aria-current=true]{color:#9bcfff}
+html[data-hc-academy] .academyEcosystemFooter nav{display:flex!important;position:static!important;inset:auto!important;background:none!important;padding:0!important;box-shadow:none!important;border-radius:0!important}
+html[data-hc-academy] .hc-academy-sidebar nav{position:static;inset:auto;background:transparent;padding:0;border-radius:0;box-shadow:none}
+html[data-hc-academy] .portal :is(.hc-dashboard-heading,.hc-ide-heading,.hc-owner-heading){position:static;background:transparent!important;color:var(--hc-ui-ink);border:0;box-shadow:none;z-index:auto;padding:.2rem 0}
+html[data-hc-academy] .portal :is(.hc-dashboard-heading,.hc-ide-heading,.hc-owner-heading) :is(h1,p){color:var(--hc-ui-ink)}
+html[data-hc-academy] .portal :is(.hc-dashboard-heading,.hc-ide-heading,.hc-owner-heading) p{color:var(--hc-muted)}
+html[data-hc-academy] .hc-side-mobile summary{color:var(--hc-ui-ink)!important}
+html[data-hc-academy] .hc-mobile-menu summary,html[data-hc-academy] .hc-theme-button{color:var(--hc-ui-ink)}
+html[data-hc-academy] .academyMobileNav{inset: auto 0 0;border-radius:0;padding-block:.25rem calc(.25rem + env(safe-area-inset-bottom,0px));box-shadow:0 -3px 16px #071a3110}
+@media(max-width:900px){
+ html[data-hc-academy] .academyHeader .hc-academy-brand-sub{display:block!important;font-size:.7rem;line-height:1.1;color:var(--hc-muted)}
+ html[data-hc-academy] .academyHeader .hc-academy-brand-text{line-height:1.1;white-space:nowrap}
+ html[data-hc-academy] .academyHeader .hc-academy-brand{gap:.4rem}
+}
+@media(max-width:350px){
+ html[data-hc-academy] .academyHeader .academyEcosystemBar .wrap{gap:0}
+ html[data-hc-academy] .academyHeader .academyEcosystemBar a{font-size:.72rem;padding:.25rem .5rem}
+ html[data-hc-academy] .academyHeader .hc-academy-brand-text{font-size:.7rem}
+ html[data-hc-academy] .academyHeader .hc-academy-brand-icon{width:27px;height:27px}
+}
+ html[data-hc-academy] .portal :is(.hc-dashboard-continue,.hc-dashboard-time,.hc-owner-primary,.hc-owner-rollout){padding:clamp(1rem,3vw,1.65rem)!important}
+html[data-hc-academy] .portal .hc-owner-group{padding:clamp(.9rem,2vw,1.2rem)!important}
+html[data-hc-academy] .portal .hc-ide-frame{padding:0!important}
+html[data-hc-academy] .portal .hc-dashboard-continue .hc-learn-btn.primary{background:#fff;color:#075d99;border-color:#fff}
+html[data-hc-academy] .portal .hc-dashboard-continue .hc-learn-btn:not(.primary){background:transparent;color:#fff;border-color:#b1d5f4}
+html[data-hc-academy] .portal .hc-dashboard-progress-row progress{appearance:none;-webkit-appearance:none;border:0;height:.55rem;border-radius:999px;background:#ffffff30;overflow:hidden}
+html[data-hc-academy] .portal .hc-dashboard-progress-row progress::-webkit-progress-bar{background:#ffffff30;border-radius:999px}
+html[data-hc-academy] .portal .hc-dashboard-progress-row progress::-webkit-progress-value{background:#73e4ff;border-radius:999px}
+html[data-hc-academy] .portal .hc-dashboard-progress-row progress::-moz-progress-bar{background:#73e4ff;border-radius:999px}
+html[data-hc-academy][data-hc-workspace=owner] .portal>section:not(.academyBanner),
+html[data-hc-academy][data-hc-workspace=student] .portal>section:not(.academyBanner){background:var(--hc-card);border:1px solid var(--hc-border);border-radius:16px;padding:clamp(1rem,2vw,1.35rem);min-width:0}
+html[data-hc-academy] .academyWorkspace .portal>section .grid{margin-block-start:.9rem}
+html[data-hc-academy] .academyWorkspace .portal>section form:not(.academyLanguage){padding:clamp(.8rem,2vw,1.1rem);border-radius:12px;border:1px solid var(--hc-border);background:var(--hc-soft)}
+html[data-hc-academy] .academyWorkspace .portal>section form fieldset{border:1px solid var(--hc-border);background:var(--hc-card)}
+html[data-hc-academy] .academyWorkspace .portal .grid article:has(>form){display:grid;align-content:start;gap:.5rem}
+html[data-hc-academy] .portal :is(.hc-learn-panel,.hc-reader-body,.hc-reader-session){min-width:0}
+html[data-hc-academy] .portal .hc-learn-panel{padding:clamp(.95rem,2.5vw,1.35rem)}
+html[data-hc-academy] .academyMobileNav a{padding:.25rem;line-height:1.15}
+html[data-hc-academy] .academyMobileNav a svg{width:19px;height:19px}
+html[data-hc-academy] .academyMobileNav a span{font-size:.68rem;line-height:1.1}
+ html[data-hc-academy] .portal .hc-owner-directory-search form{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:.55rem}
+html[data-hc-academy] .portal .hc-owner-directory-search label{margin:0}
+.hc-owner-student-list{display:grid;gap:.65rem}
+html[data-hc-academy] .portal .hc-owner-student-row{display:grid;grid-template-columns:42px minmax(0,1fr) minmax(0,1fr) auto;gap:.75rem;align-items:center;background:var(--hc-card);padding:1rem}
+.hc-owner-avatar{width:42px;height:42px;display:grid;place-items:center;border-radius:11px;background:var(--hc-blue-soft);color:var(--hc-ui-ink);font-size:1.2rem;font-weight:800}
+.hc-owner-student-identity{min-width:0}
+.hc-owner-student-meta{display:grid;gap:.2rem}
+.hc-owner-student-meta p{margin:.15rem 0;font-size:.85rem}
+.hc-owner-student-actions{display:grid;gap:.5rem;justify-items:start}
+html[data-hc-academy] .portal .hc-owner-composer{padding:.65rem 1rem;background:var(--hc-soft)}
+html[data-hc-academy] .portal .hc-owner-composer summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;font-weight:750;cursor:pointer;list-style:none}
+html[data-hc-academy] .portal .hc-owner-composer summary:after{content:'+';font-size:1.35rem}
+html[data-hc-academy] .portal .hc-owner-composer[open] summary:after{content:'−'}
+html[data-hc-academy] .portal .hc-owner-composer form{margin:.6rem 0 0}
+.hc-support-grid{display:grid;grid-template-columns:minmax(220px,.8fr) minmax(0,1.4fr);gap:.75rem;align-items:start}
+html[data-hc-academy] .portal .hc-support-inbox,html[data-hc-academy] .portal .hc-support-conversation{display:grid;gap:.6rem;padding:1rem;min-width:0}
+[data-support-list]{display:grid;gap:.45rem}
+html[data-hc-academy] .portal [data-support-list] button{width:100%;justify-content:flex-start;text-align:start;overflow-wrap:anywhere;white-space:normal}
+[data-support-messages]{display:grid;gap:.55rem;min-height:100px}
+html[data-hc-academy] .portal .hc-support-message{max-width:88%;justify-self:start;border:1px solid var(--hc-border);border-radius:14px;padding:.75rem;background:var(--hc-soft);color:var(--hc-ui-ink);white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+html[data-hc-academy] .portal .hc-support-staff{background:var(--hc-blue-soft);justify-self:end}
+@media(max-width:800px){
+ html[data-hc-academy] .portal .hc-owner-student-row{grid-template-columns:36px minmax(0,1fr);gap:.6rem}
+ .hc-owner-student-meta,.hc-owner-student-actions{grid-column:2}
+ .hc-owner-student-actions{justify-items:stretch}
+ .hc-owner-avatar{width:36px;height:36px}
+ .hc-support-grid{grid-template-columns:1fr}
+}
+@media(max-width:500px){html[data-hc-academy] .portal .hc-owner-directory-search form{grid-template-columns:1fr 1fr}html[data-hc-academy] .portal .hc-owner-directory-search form label{grid-column:1/-1}}
+ /* Workspace 2.0: fixed layout roles, static footer, compact responsive navigation. */
 html[data-hc-academy] { --hc-ui-radius:18px; --hc-accent:#0c81bc; --hc-ui-action:#075d99; }
 html[data-hc-academy]:not([data-hc-classic]) body { min-height:100dvh; display:flex;flex-direction:column; }
 html[data-hc-academy]:not([data-hc-classic]) body > .academyEcosystemFooter {
@@ -232,3 +310,6 @@ html[data-hc-academy][data-academy-theme=dark] .academyMobileNav a[aria-current=
  html[data-hc-academy] body>.academyEcosystemFooter{margin-block-end:0}
 }
 `;
+
+// The original encrypted shell's global mobile nav/header rules are deliberately
+// overridden only for the new, presentation-owned surfaces.
