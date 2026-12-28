@@ -70,7 +70,7 @@ export async function activeLearningSummary(db,uid,now,locale){
   const exams=await queryRows(tx,'SELECT unit,count(*)::int attempts,bool_or(score>=threshold) passed FROM attempts WHERE uid=? GROUP BY unit',uid);
   const eligible=exams.filter(x=>legacyUnits.includes(x.unit)),goal=Number(activity.find(r=>r.kind==='goal'&&r.item==='weekly')?.value);
   const any=features=>c.runtime.engine.tracks.some(t=>features.every(k=>runtimeDecision(c.runtime.engine,c.account,c.restrictions,k,'track',t.id,now).allowed)),mapped=features=>[...c.runtime.engine.units.keys()].some(id=>features.every(k=>runtimeDecision(c.runtime.engine,c.account,c.restrictions,k,'legacy_unit',id,now).allowed));
- const availableTools=['/help',...(any(['catalog','lab'])?['/lab']:[]),...(mapped(['catalog','exams'])?['/exams']:[]),...(mapped(['catalog','projects','lab'])?['/portfolio']:[])];
+ const availableTools=['/help','/study','/certificates',...(any(['catalog','lesson_read'])?['/library']:[]),...(any(['catalog','lab'])?['/lab']:[]),...(mapped(['catalog','exams'])?['/exams']:[]),...(mapped(['catalog','projects','lab'])?['/portfolio']:[])];
  return {...model,partialRuntime:true,availableTools,percent:model.total?Math.round(model.completed/model.total*100):0,completeUnits:model.units.filter(u=>u.status==='complete').length,day:base.day,admin:false,plan:c.account.key==='free'?null:c.account.key??null,accountReason:c.account.reason??null,daily:{limitSeconds:c.account.profile?.limits.dailyMinutes===null?null:(c.account.profile?.limits.dailyMinutes??0)*60,spentSeconds:daily,remainingSeconds:budget.daily===null?null:Math.max(0,budget.daily),monthlyRemaining:budget.monthly===null?null:Math.max(0,budget.monthly),effectiveRemaining:budget.remaining===null?null:Math.max(0,budget.remaining)},week,weekMinutes:Math.floor(week.reduce((n,x)=>n+x.seconds,0)/60),goal:Number.isInteger(goal)&&goal>0&&goal<=10080?goal:null,assessment:{attempts:eligible.reduce((n,r)=>n+r.attempts,0),passedUnits:eligible.filter(r=>r.passed).length},canStudy:model.canStudy&&(budget.remaining===null||budget.remaining>0)};
  });
 }
@@ -81,11 +81,11 @@ export async function activeReaderCatalog(db,uid,now,locale){
   return {units:model.units.map(u=>({index:u.index,title:u.title,lessons:u.lessons.map(({id,title,done,canRead})=>({id,title,done,canRead}))})),last:model.last};
  });
 }
-async function authorizeLesson(tx,ctx,lessonId,now){
+async function authorizeLesson(tx,ctx,lessonId,now,extra=[]){
  const c=await verifiedV2StudyContext(tx,ctx.uid,now),engine=c.runtime.engine;engineReady(engine);
  const node=resolveResource(engine,'lesson',validateLessonId(lessonId));
  if(!node)fail('LESSON_UNAVAILABLE',404);
- for(const feature of ['catalog','lesson_read']){
+ for(const feature of ['catalog','lesson_read',...extra]){
   const d=runtimeDecision(engine,c.account,c.restrictions,feature,'lesson',node.id,now);
   if(!d.allowed)fail(d.reason,403);
  }
@@ -96,11 +96,11 @@ async function legacyContent(tx,course,node){
  if(node.source_lesson_id!==null){source=course.parts.flat().find(l=>l.id===node.source_lesson_id)??null;const r=await tx.prepare("SELECT data FROM records WHERE kind='lesson' AND id=? FOR SHARE").bind(node.source_lesson_id).first();if(r)try{edit=JSON.parse(r.data)}catch{fail('LEGACY_LESSON_CHANGED')}}
  return {source,edit};
 }
-export async function activeReaderLesson(db,course,uid,id,now,locale){
+export async function activeReaderLesson(db,course,uid,id,now,locale,extra=[]){
  return txFn(db,async tx=>{
-  const {c,node}=await authorizeLesson(tx,{uid},id,now);
+  const {c,node}=await authorizeLesson(tx,{uid},id,now,extra);
   const {source,edit}=await legacyContent(tx,course,node);
-  return activeLessonView(c.runtime.engine,node,source,edit,locale);
+  return {...activeLessonView(c.runtime.engine,node,source,edit,locale),canDownload:runtimeDecision(c.runtime.engine,c.account,c.restrictions,'downloads','lesson',node.id,now).allowed};
  });
 }
 export async function activeReaderProgress(db,course,uid,body,now){

@@ -31,7 +31,7 @@ test('legacy source must match frozen fingerprint, new authored lesson uses sele
 });
 test('only integrated active reader path is admitted; classic and other operations remain held',()=>{
  const e=make(snap),config={enabled:true,engine:e};
- for(const path of ['api/time','learn','dashboard','roadmap','api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress','api/v2/assessment/start','api/v2/project','api/v2/drafts','portfolio','lab'])assert.equal(learningRuntimeHeld(config,path,false),false);
- for(const path of ['api/lesson','api/catalog','api/exam','api/drafts','study','certificates'])assert.equal(learningRuntimeHeld(config,path,false),true);
+ for(const path of ['api/time','learn','dashboard','roadmap','api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress','api/v2/assessment/start','api/v2/project','api/v2/drafts','portfolio','lab','study','certificates'])assert.equal(learningRuntimeHeld(config,path,false),false);
+ for(const path of ['api/lesson','api/catalog','api/exam','api/drafts','api/activity'])assert.equal(learningRuntimeHeld(config,path,false),true);
  assert.equal(learningRuntimeHeld({enabled:true,engine:{schema:1}},'api/time',false),true);
 });

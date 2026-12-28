@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {cp,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {defaultDraft} from '../server/v2/entitlements.mjs';
+import {snapshotDigest,legacyLessonFingerprint} from '../server/v2/release-candidate.mjs';
+if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE to an isolated PGlite entry');
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),pg=new PGlite(),dir=await mkdtemp(join(tmpdir(),'academy-study-'));
+try{
+ await pg.exec(`CREATE TABLE users(id text PRIMARY KEY,blocked integer NOT NULL DEFAULT 0,plan text NOT NULL DEFAULT '',expires integer NOT NULL DEFAULT 0,bonus integer NOT NULL DEFAULT 0,request text NOT NULL DEFAULT '');
+ CREATE TABLE records(kind text,id text,data text NOT NULL,PRIMARY KEY(kind,id));
+ CREATE TABLE usage(uid text,day text,spent integer,until integer,PRIMARY KEY(uid,day));
+ CREATE TABLE activity(uid text,kind text,item text,value text,stamp integer,PRIMARY KEY(uid,kind,item));
+ CREATE TABLE attempts(uid text,unit integer,attempt integer,version text,stamp integer,score integer,threshold integer,detail text,PRIMARY KEY(uid,unit,attempt));
+ INSERT INTO users(id) VALUES('owner'),('s'),('t'); INSERT INTO records VALUES('owner','primary','{"uid":"owner"}'),('plan','paid','{"active":true,"minutes":15}');`);
+ await pg.exec(await readFile(new URL('../migrations/0005_v2_entitlement_foundation.sql',import.meta.url),'utf8'));
+ const adapter=c=>({prepare(sql){let i=0,a=[];const q=sql.replaceAll('?',()=>'$'+(++i)),run=()=>c.query(q,a);return{bind(...v){a=v;return this},run,async first(){return (await run()).rows[0]},async all(){return {results:(await run()).rows}}}}});
+ const db={...adapter(pg),withTransaction:fn=>pg.transaction(t=>fn(adapter(t)))};
+ const node=n=>'node-00000000-0000-0000-0000-00000000000'+n,id='release-00000000-0000-0000-0000-000000000001',now=Math.floor(Date.parse('2026-12-28T10:00:00Z')/1000);
+ await pg.query("UPDATE users SET plan='paid',expires=$1 WHERE id='t'",[now+86400]);await pg.exec("INSERT INTO v2_entitlement_profiles(profile_key,plan_id) VALUES('plan:paid','paid')");
+ const a={id:'a',title:'Allowed lesson',info:'Explanation',src:'print(1)',answer:'SECRET'},b={id:'b',title:'Private lesson',info:'Private text'};
+ const course={parts:[[a],[b]],units:[['Allowed'],['Private']],tracks:[],projects:{}};
+ const nodes=[{id:node(1),kind:'course',parent_id:null},{id:node(2),kind:'track',parent_id:node(1)},{id:node(3),kind:'unit',parent_id:node(2)},{id:node(4),kind:'lesson',parent_id:node(3),source_lesson_id:'a'},{id:node(5),kind:'track',parent_id:node(1)},{id:node(6),kind:'unit',parent_id:node(5)},{id:node(7),kind:'lesson',parent_id:node(6),source_lesson_id:'b'}].map((n,i)=>({...n,archived:false,revision:1,position:i,title_ar:'عنوان',title_en:i<4?'Allowed':'Private'}));
+ const profile=(plan,tracks)=>{const p=defaultDraft(plan);p.revision=1;p.tracks=tracks;for(const f of ['catalog','lesson_read','notes','downloads','exams','certificates'])p.features[f]=true;p.limits={dailyMinutes:15,monthlyMinutes:60,examAttempts:2};return p};
+ const snap={schema:2,settings:{revision:1,registration:'open',availability:'available',catalog:'visible',default_locale:'ar'},nodes,policies:[{policy:profile(null,[node(2)]),link:{native:null,legacy:null}},{policy:profile('paid',[node(2),node(5)]),link:{native:null,legacy:'paid'}}],legacyPlans:[{id:'paid',active:true}],plans:[],legacyDigest:'a'.repeat(64),importLinks:[{node_id:node(3),source_kind:'unit',source_key:'0'},{node_id:node(6),source_kind:'unit',source_key:'1'}],legacyFingerprints:[a,b].map(l=>({id:l.id,digest:legacyLessonFingerprint(l,null)}))};
+ await pg.query('INSERT INTO v2_release_candidates(id,digest,snapshot,actor) VALUES($1,$2,$3,$4)',[id,snapshotDigest(snap),JSON.stringify(snap),'owner']);
+ await pg.exec('UPDATE v2_access_config SET enabled=true,revision=1 WHERE singleton');
+ await pg.query('INSERT INTO v2_active_runtime(release_id,config_revision,actor) VALUES($1,1,$2)',[id,'owner']);
+ await cp(new URL('../server/',import.meta.url),dir,{recursive:true});
+ await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course}));
+ const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href),origin='https://academy.example';
+ async function call(path,body,status=200,uid='s'){const req=new Request(origin+'/'+path,body===undefined?{}:{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)});const res=await serve(req,db,{userId:uid,email:uid+'@example.test'},now);const txt=await res.text();assert.equal(res.status,status,path+' '+txt.slice(0,140));return res.headers.get('content-type')?.includes('application/json')?JSON.parse(txt):txt}
+ const study=await call('study?lang=en');assert.match(study,/Private lesson notes/);assert.doesNotMatch(study,/Private lesson<\//);
+ const library=await call('library?lang=en');assert.match(library,/Allowed/);assert.doesNotMatch(library,/Private lesson/);
+ await call('api/v2/study/goal',{minutes:60});
+ await call('api/v2/study/notes',undefined,402);
+ await call('api/time',{});
+ const choices=await call('api/v2/study/notes?lang=en');assert.deepEqual(choices.lessons.map(r=>r.id),[node(4)]);
+ await call('api/v2/study/note?id='+node(7),undefined,403);
+ const n=await call('api/v2/study/note?id='+node(4));const saved=await call('api/v2/study/note?id='+node(4),{text:'private note',expectedRevision:n.revision});
+ assert.equal(saved.text,'private note');await call('api/v2/study/note?id='+node(4),{text:'stale overwrite',expectedRevision:n.revision},409);
+ assert.equal((await pg.query("SELECT value FROM activity WHERE uid='s' AND kind='note' AND item='a'")).rows[0].value,'private note');
+ const download=await call('api/v2/lesson-download?id='+node(4));assert.match(download,/Explanation/);assert.doesNotMatch(download,/SECRET/);await call('api/v2/lesson-download?id='+node(7),undefined,403);
+ await call('reference?id=0');await call('api/reference-mark',{kind:'ref_star',item:'0',value:'1'});
+ await pg.query("INSERT INTO v2_user_restrictions(uid,feature_key,created_by,reason) VALUES('s','downloads','owner','Fixture'),('s','lesson_read','owner','Fixture')");
+ await call('api/v2/lesson-download?id='+node(4),undefined,403);await call('reference?id=0',undefined,403);
+ await call('api/v2/study/note?id='+node(4)); // notes remain independently allowed
+ for(const uid of ['s','t'])for(const unit of [0,1])await pg.query("INSERT INTO attempts VALUES($1,$2,1,'fixture',$3,100,70,'[]')",[uid,unit,now]);
+ await call('certificates/issue',{},403,'s');const cert=(await call('certificates/issue',{},200,'t')).certificate;
+ assert.match(cert.token,/^[a-f0-9]{48}$/);assert.equal((await call('certificates/issue',{},200,'t')).certificate.token,cert.token);
+ await call('certificates',undefined,200,'t');await call('certificates/print',undefined,404,'s');
+ console.log('ACTIVE_STUDY_SQL_HTTP_NOTES_REFERENCE_DOWNLOAD_CERTIFICATE_SCOPE_OK');
+}finally{await pg.close();await rm(dir,{recursive:true,force:true})}

@@ -42,6 +42,7 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
  function renderLesson(l){heading.textContent=l.title;const frag=document.createDocumentFragment();
   const sections=[['info',t('Explanation','الشرح'),false],['depth',t('Go deeper','توسع في الفهم'),false],['code',t('Code example','مثال برمجي'),true],['output',t('Expected output','المخرجات المتوقعة'),true],['tip',t('Key tip','نصيحة'),false],['task',t('Try it yourself','جرّب بنفسك'),false],['starter',t('Starter code','كود البداية'),true]];
   for(const [k,label,code] of sections)if(l[k]){const block=el('section'),h=el('h3',label);block.className='hc-reader-section';block.append(h);const body=el(code?'pre':'p',l[k]);if(code)body.dir='ltr';block.append(body);frag.append(block)}
+  if(l.canDownload===true){const link=el('a',t('Download lesson text','تحميل نص الدرس'));link.className='hc-learn-btn';link.href='/api/v2/lesson-download?id='+encodeURIComponent(l.id)+'&lang='+(document.documentElement.lang==='en'?'en':'ar');frag.append(link)}
   content.replaceChildren(frag);
  }
  function controls(){const at=lessons.findIndex(x=>x.id===current?.id);prev.disabled=busy||at<1;next.disabled=busy||at<0||at>=lessons.length-1;complete.disabled=busy||at<0;complete.textContent=current?.done?t('Undo completion','إلغاء الإكمال'):t('Mark complete','تمييز كمكتمل');$('[data-reader-position]').textContent=at<0?'':(at+1)+' / '+lessons.length}

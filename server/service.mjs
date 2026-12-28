@@ -1,3 +1,5 @@
+import {ownNotes,saveStudyGoal,referenceAccess,scopedReferenceMark,studyToolsAccess,certificateState,issueActiveCertificate} from './v2/study-tools.mjs'
+import {renderStudyHub,renderReferenceLibrary,renderCertificatePage,renderLearningAchievements,studyHubScript} from './v2/study-tools-ui.mjs'
 import {activeLabPolicy} from './v2/active-tools.mjs'
 import {activeLearningSummary,activeReaderCatalog,activeReaderLesson,activeReaderProgress} from './v2/active-learning.mjs'
 import {reserveV2StudyLease} from './v2/study-lease.mjs'
@@ -191,6 +193,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
+ if(path==='academy-v2-study.js')return send(studyHubScript,'text/javascript')
  if(path==='academy-v2-projects.js')return send(projectOverviewScript,'text/javascript')
  if(path==='academy-v2-project-session.js')return send(projectSessionScript,'text/javascript')
  if(path==='academy-v2-project.css')return send(projectCSS,'text/css')
@@ -483,12 +486,19 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  else await q('DELETE FROM activity WHERE uid=? AND kind=? AND item=?',id,kind,item).run()
  return json(true)
  }
- if(['notifications','achievements','help'].includes(path)){const messages=path==='notifications'?await rows("SELECT stamp,details FROM journal WHERE target=? AND action IN ('accepted','declined','message') ORDER BY seq DESC LIMIT 20",id):[];return send(studentPage(path,email,await history(),await titles(),messages,path==='notifications'?(await list('announcement'))[0]:null))}
+ if(path==='achievements'){const model=runtime?.enabled?await activeLearningSummary(db,id,now,locale):await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0});const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+'<title>Academy Harrab | Achievements</title><link rel="stylesheet" href="/academy-v2-learning.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderLearningAchievements(model,locale)+'</main>'+ecosystemFooter(locale)+'</body></html>')}
+ if(['notifications','help'].includes(path)){const messages=path==='notifications'?await rows("SELECT stamp,details FROM journal WHERE target=? AND action IN ('accepted','declined','message') ORDER BY seq DESC LIMIT 20",id):[];return send(studentPage(path,email,await history(),await titles(),messages,path==='notifications'?(await list('announcement'))[0]:null))}
  if(path==='admin/analytics'){if(!admin)fail('للإدارة فقط',403);const exams=await q('SELECT count(*) AS attempts,count(*) FILTER (WHERE score>=threshold) AS passed,count(DISTINCT uid) AS students FROM attempts WHERE uid<>?',id).first();const marks=await q("SELECT count(*) FILTER (WHERE kind='ref_read') AS reads,count(*) FILTER (WHERE kind='ref_star') AS stars FROM activity WHERE uid<>? AND value='1'",id).first();return send((locale==='en'?adminAnalyticsEnglish:adminAnalytics)(await week(true),{...exams,...marks}))}
  if(path==='admin/overview'){if(!admin)fail('للإدارة فقط',403);const stats=await q("SELECT count(*) FILTER (WHERE id<>?) AS students,count(*) FILTER (WHERE request<>'') AS requests,count(*) FILTER (WHERE blocked<>0) AS blocked FROM users",id).first();return send((locale==='en'?adminOverviewEnglish:adminOverview)(stats.students,plans.filter(p=>p.active).length,stats.requests,stats.blocked))}
- if(path==='api/reference-mark'&&post){const {kind,item,value}=body;if(!['ref_read','ref_star'].includes(kind)||typeof item!=='string'||!/^[0-9]+$/.test(item)||String(Number(item))!==item||!referenceTopics[Number(item)]||!['','1'].includes(value))fail('بيانات غير صالحة');if(value)await q('INSERT INTO activity VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,item) DO UPDATE SET value=excluded.value,stamp=excluded.stamp',id,kind,item,value,now).run();else await q('DELETE FROM activity WHERE uid=? AND kind=? AND item=?',id,kind,item).run();return json(true)}
- if(path==='reference'){if(!/^[0-9]+$/.test(key||'')||!referenceTopics[Number(key)])fail('موضوع غير موجود',404);return send(referencePage(Number(key),true,await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))}
- if(path==='library')return send(library(await titles(),url.searchParams.get('q')||'',await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))
+ if(path==='api/reference-mark'&&post){const {kind,item,value}=body;if(!['ref_read','ref_star'].includes(kind)||typeof item!=='string'||!/^[0-9]+$/.test(item)||String(Number(item))!==item||!referenceTopics[Number(item)]||!['','1'].includes(value))fail('بيانات غير صالحة');if(runtime?.enabled){try{return json(await scopedReferenceMark(db,id,now,{kind,item,value}))}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}if(value)await q('INSERT INTO activity VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,item) DO UPDATE SET value=excluded.value,stamp=excluded.stamp',id,kind,item,value,now).run();else await q('DELETE FROM activity WHERE uid=? AND kind=? AND item=?',id,kind,item).run();return json(true)}
+ if(path==='reference'){if(runtime?.enabled&&!await referenceAccess(db,id,now))fail('Reference unavailable for this plan',403);if(!/^[0-9]+$/.test(key||'')||!referenceTopics[Number(key)])fail('موضوع غير موجود',404);return send(referencePage(Number(key),true,await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))}
+ if(path==='library'){
+ if(post)fail('طريقة غير مقبولة',405)
+ const model=runtime?.enabled?await activeLearningSummary(db,id,now,locale):await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0})
+ const allowed=!runtime?.enabled||await referenceAccess(db,id,now),marks=allowed?await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id):[]
+ const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ return send(head+'<title>Academy Harrab | Library</title><link rel="stylesheet" href="/academy-v2-learning.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderReferenceLibrary(model.units.flatMap(u=>u.lessons),referenceTopics,marks,url.searchParams.get('q')||'',locale,allowed)+'</main>'+ecosystemFooter(locale)+'</body></html>')
+ }
  if(path==='portfolio'){
  if(post)fail('طريقة غير مقبولة',405)
  let state;try{state=runtime?.enabled?await activeProjectOverview(db,C,id,now):await projectOverview(db,C,id)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
@@ -542,6 +552,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  return send(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شهادة الإتمام | Academy Harrab</title><style>body{margin:0;background:#eef2f7;color:#172b4d;font-family:system-ui,sans-serif}main{box-sizing:border-box;max-width:1000px;margin:32px auto;padding:clamp(20px,5vw,64px);border:8px double #b08a42;background:white;text-align:center}h1{font-size:clamp(28px,5vw,52px)}h2{font-size:clamp(20px,4vw,36px)}p{line-height:1.8}code,a{overflow-wrap:anywhere}button{padding:12px 24px;cursor:pointer}nav{text-align:center;padding:16px}@page{size:A4 landscape;margin:12mm}@media print{nav{display:none}body{background:white}main{margin:0;max-width:none;break-inside:avoid}}</style></head><body><nav><a href="/certificates">العودة</a> <button onclick="window.print()">طباعة / حفظ PDF</button></nav><main><p>ACADEMY HARRAB</p><h1>شهادة إتمام</h1><p>تشهد الأكاديمية بإتمام اختبارات المنهج</p><h2 dir="ltr">${esc(c.course)}</h2><p>عدد الوحدات المجتازة: ${esc(c.units)}</p><p>تاريخ الإصدار: ${esc(new Date(c.issued*1000).toISOString().slice(0,10))}</p><p>رقم الشهادة</p><code dir="ltr">${esc(c.token)}</code><p><img src="/certificates/qr" width="150" height="150" alt="رمز التحقق من الشهادة"></p><p><a href="${esc(verification)}">التحقق من سجل الشهادة</a></p><small>شهادة إتمام داخلية غير معتمدة حكوميًا. لا تتضمن إثبات هوية حاملها.</small></main></body></html>`)
  }
  if(path==='certificates/issue'&&post){
+ if(runtime?.enabled){try{return json(await issueActiveCertificate(db,id,C.parts.length,now))}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}
  const total=C.parts.length
  const passed=await q('SELECT count(DISTINCT unit) AS n FROM attempts WHERE uid=? AND score>=threshold AND unit>=0 AND unit<?',id,total).first()
  if(!total||Number(passed.n)!==total)fail('أكمل جميع اختبارات الوحدات أولًا',403)
@@ -550,14 +561,27 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first()
  return json({certificate:JSON.parse(record.data)})
  }
- if(path==='certificates'){const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first();return send(certificateCenter(await rows('SELECT unit,score,threshold FROM attempts WHERE uid=?',id),record?JSON.parse(record.data):null))}
+ if(path==='certificates'){
+ if(post)fail('طريقة غير مقبولة',405)
+ const state=await certificateState(db,id,C.parts.length,now,runtime?.enabled===true),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ return send(head+'<title>Academy Harrab | Certificates</title><link rel="stylesheet" href="/academy-v2-learning.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderCertificatePage(state,locale)+'</main>'+ecosystemFooter(locale)+'</body></html>')
+ }
  if(path==='exams'){
  if(post)fail('طريقة غير مقبولة',405)
  let state;try{state=runtime?.enabled?await activeAssessmentOverview(db,C,id,now):await assessmentOverview(db,C,id)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
  return send(head+'<title>Academy Harrab | Assessment center</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-assessment.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderAssessmentCenter(state,locale)+'</main><script src="/academy-v2-assessment.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
  }
- if(path==='study')return send(studyPage(await titles(),await history(),await week(false),await rows('SELECT item,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC',id)))
+ if(path==='study'){
+ if(post)fail('طريقة غير مقبولة',405)
+ const model=runtime?.enabled?await activeLearningSummary(db,id,now,locale):await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0});
+ const access=runtime?.enabled?await studyToolsAccess(db,id,now):{notes:true},head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ return send(head+'<title>Academy Harrab | Study hub</title><link rel="stylesheet" href="/academy-v2-learning.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderStudyHub(model,access,locale)+'</main><script src="/academy-v2-study.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ }
+ if(path==='api/v2/study/goal'){
+ if(!post)fail('طريقة غير مقبولة',405)
+ try{return json(await saveStudyGoal(db,id,body,now))}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
  if(path==='settings'){const sessions=await q('SELECT count(*) AS n FROM sessions WHERE uid=? AND expires>extract(epoch from now())',id).first();return send((locale==='en'?settingsPageEnglish:settingsPage)(email,admin,plan,user.joined,sessions.n,new URL(req.url).searchParams.get('password')==='changed'))}
 
  if(path==='api/profile'){
@@ -710,6 +734,18 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(wanted!==null&&(!/^[A-Za-z0-9_-]{1,90}$/.test(wanted)||url.searchParams.getAll('lesson').length!==1))fail('درس غير صالح')
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
  return send(head+'<title>Academy Harrab | Learning workspace</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-reader.css"></head><body>'+nav(true)+'<main class="wrap">'+renderLessonReader(locale,wanted,runtime?.enabled===true)+'</main><script src="/academy-v2-reader.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ }
+ if(['api/v2/study/notes','api/v2/study/note'].includes(path)){
+ try{
+  const ctx={actor:id,admin,day,now,active:runtime?.enabled===true}
+  if(path.endsWith('/notes')){if(post)fail('طريقة غير مقبولة',405);return json(await ownNotes(db,C,ctx,locale))}
+  if(url.searchParams.getAll('id').length!==1)fail('معرف غير صالح',400)
+  return json(await ownNotes(db,C,ctx,locale,key,post?body:null))
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ if(runtime?.enabled&&path==='api/v2/lesson-download'){
+ if(post||url.searchParams.getAll('id').length!==1)fail('طلب غير صالح',400)
+ try{const l=await activeReaderLesson(db,C,id,key,now,locale,['downloads']);return new Response([l.title,l.info,l.depth,l.tip,l.code,l.output,l.task].filter(Boolean).join('\n\n'),{headers:{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'attachment; filename="academy-lesson.txt"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(runtime?.enabled&&['api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress'].includes(path)){
  try{

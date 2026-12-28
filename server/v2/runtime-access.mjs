@@ -156,7 +156,7 @@ export async function readAccessPreview(db,ownerUid,uid,releaseId,now){
 }
 // During incremental integration no legacy learning operation may run under an enabled V2 flag.
 // Explicit account/support/recovery operations are independent of learning entitlements.
-const integratedLearning=new Set(['dashboard','roadmap','learn','api/time','api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress','exams','portfolio','lab','api/v2/assessment/start','api/v2/assessment/submit','api/v2/project','api/v2/drafts','api/v2/project-review']);
+const integratedLearning=new Set(['dashboard','roadmap','learn','api/time','api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress','exams','portfolio','lab','api/v2/assessment/start','api/v2/assessment/submit','api/v2/project','api/v2/drafts','api/v2/project-review','study','library','reference','achievements','certificates','certificates/pdf','certificates/qr','certificates/print','certificates/issue','api/reference-mark','api/v2/study/goal','api/v2/study/notes','api/v2/study/note','api/v2/lesson-download']);
 const nonLearning=new Set(['account','settings','notifications','help','api/me','api/help','api/request','portal.js','gate.js']);
 export function learningRuntimeHeld(config,path,admin){
  return config.enabled===true&&admin!==true&&!nonLearning.has(path)&&(config.engine?.schema!==2||!integratedLearning.has(path));
