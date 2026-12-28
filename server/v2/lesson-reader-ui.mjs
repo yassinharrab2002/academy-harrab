@@ -1,7 +1,7 @@
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 export function renderLessonReader(locale,requested,activeRelease=false){
  const ar=locale!=='en',t=(en,a)=>ar?a:en;
- return '<div class="hc-reader" data-lesson-reader data-requested="'+esc(requested??'')+'"><header class="hc-reader-top"><div><span class="hc-learn-eyebrow">ACADEMY · PYTHON</span><h1>'+t('Learning workspace','مساحة التعلم')+'</h1></div><div class="hc-learn-actions"><a class="hc-learn-btn" href="/dashboard">'+t('Dashboard','لوحة الطالب')+'</a><a class="hc-learn-btn" href="/roadmap">'+t('Roadmap','خارطة التعلم')+'</a></div></header><section class="hc-reader-session"><div><h2>'+t('Study session','جلسة الدراسة')+'</h2><p>'+t('Time is reserved by the current study timer only after you start. Pauses when hidden or inactive for five minutes.','يُخصص الوقت بواسطة عدّاد الدراسة الحالي بعد البدء فقط. تتوقف الجلسة عند إخفاء الصفحة أو عدم النشاط خمس دقائق.')+'</p></div><div><strong data-reader-clock>—</strong><button type="button" class="btn primary" data-reader-start>'+t('Start session','ابدأ الجلسة')+'</button><button type="button" class="btn" data-reader-stop hidden>'+t('Pause','إيقاف مؤقت')+'</button></div><p role="status" data-reader-status aria-live="polite"></p></section><div class="hc-reader-grid" data-reader-workspace hidden><aside class="hc-reader-nav"><h2>'+t('Course lessons','دروس المنهج')+'</h2><label>'+t('Find a lesson','ابحث عن درس')+'<input type="search" data-reader-search maxlength="100"></label><div data-reader-list></div></aside><section class="hc-reader-body" aria-labelledby="reader-title"><div class="hc-reader-meta"><p data-reader-unit></p><span data-reader-position></span></div><h2 id="reader-title" tabindex="-1" data-reader-title></h2><div data-reader-content></div><footer class="hc-reader-footer"><button class="btn" type="button" data-reader-prev>'+t('Previous','السابق')+'</button><button class="btn primary" type="button" data-reader-complete>'+t('Mark complete','تمييز كمكتمل')+'</button><button class="btn" type="button" data-reader-next>'+t('Next','التالي')+'</button></footer></section></div>'+(activeRelease?'':'<section class="hc-reader-tools"><h2>'+t('More learning tools','أدوات التعلم الأخرى')+'</h2><p>'+t('The existing code lab, quizzes and projects are available while their new workspace is developed.','المختبر الحالي والاختبارات والمشاريع متاحة أثناء تطوير مساحتها الجديدة.')+'</p><a class="hc-learn-btn" href="/learn?mode=classic">'+t('Open classic lab and assessments','المختبر والاختبارات الحالية')+'</a> <a class="hc-learn-btn" href="/lab">'+t('Local Python lab','مختبر بايثون المحلي')+'</a> <a class="hc-learn-btn" href="/library">'+t('Reference library','المراجع')+'</a></section>')+'</div>';
+ return '<div class="hc-reader" data-lesson-reader data-requested="'+esc(requested??'')+'"><header class="hc-reader-top"><div><span class="hc-learn-eyebrow">ACADEMY · PYTHON</span><h1>'+t('Learning workspace','مساحة التعلم')+'</h1></div><div class="hc-learn-actions"><a class="hc-learn-btn" href="/dashboard">'+t('Dashboard','لوحة الطالب')+'</a><a class="hc-learn-btn" href="/roadmap">'+t('Roadmap','خارطة التعلم')+'</a></div></header><section class="hc-reader-session"><div><h2>'+t('Study session','جلسة الدراسة')+'</h2><p>'+t('Time is reserved by the current study timer only after you start. Pauses when hidden or inactive for five minutes.','يُخصص الوقت بواسطة عدّاد الدراسة الحالي بعد البدء فقط. تتوقف الجلسة عند إخفاء الصفحة أو عدم النشاط خمس دقائق.')+'</p></div><div><strong data-reader-clock>—</strong><button type="button" class="btn primary" data-reader-start>'+t('Start session','ابدأ الجلسة')+'</button><button type="button" class="btn" data-reader-stop hidden>'+t('Pause','إيقاف مؤقت')+'</button></div><p role="status" data-reader-status aria-live="polite"></p></section><div class="hc-reader-grid" data-reader-workspace hidden><aside class="hc-reader-nav" data-outline-collapsed="true"><button type="button" class="hc-reader-outline-toggle btn" data-reader-outline-toggle aria-controls="hc-reader-outline" aria-expanded="false">'+t('Course outline','فهرس الدروس')+'</button><div id="hc-reader-outline"><h2>'+t('Course lessons','دروس المنهج')+'</h2><label>'+t('Find a lesson','ابحث عن درس')+'<input type="search" data-reader-search maxlength="100"></label><div data-reader-list></div></div></aside><section class="hc-reader-body" aria-labelledby="reader-title"><div class="hc-reader-meta"><p data-reader-unit></p><span data-reader-position></span></div><h2 id="reader-title" tabindex="-1" data-reader-title></h2><div data-reader-content></div><footer class="hc-reader-footer"><button class="btn" type="button" data-reader-prev>'+t('Previous','السابق')+'</button><button class="btn primary" type="button" data-reader-complete>'+t('Mark complete','تمييز كمكتمل')+'</button><button class="btn" type="button" data-reader-next>'+t('Next','التالي')+'</button></footer></section></div>'+(activeRelease?'':'<section class="hc-reader-tools"><h2>'+t('More learning tools','أدوات التعلم الأخرى')+'</h2><p>'+t('The existing code lab, quizzes and projects are available while their new workspace is developed.','المختبر الحالي والاختبارات والمشاريع متاحة أثناء تطوير مساحتها الجديدة.')+'</p><a class="hc-learn-btn" href="/learn?mode=classic">'+t('Open classic lab and assessments','المختبر والاختبارات الحالية')+'</a> <a class="hc-learn-btn" href="/lab">'+t('Local Python lab','مختبر بايثون المحلي')+'</a> <a class="hc-learn-btn" href="/library">'+t('Reference library','المراجع')+'</a></section>')+'</div>';
 }
 export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]').forEach(root=>{
  const $=s=>root.querySelector(s),start=$('[data-reader-start]'),stop=$('[data-reader-stop]'),clock=$('[data-reader-clock]'),status=$('[data-reader-status]'),workspace=$('[data-reader-workspace]'),list=$('[data-reader-list]'),search=$('[data-reader-search]'),content=$('[data-reader-content]'),heading=$('[data-reader-title]'),prev=$('[data-reader-prev]'),next=$('[data-reader-next]'),complete=$('[data-reader-complete]');
@@ -51,7 +51,7 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
   lastAction=now();const e=epoch,r=++request;busy=true;controls();status.textContent=t('Loading lesson…','جارٍ تحميل الدرس…');
   try{const l=await api('/api/v2/lesson?id='+encodeURIComponent(id)+'&lang='+(document.documentElement.lang==='en'?'en':'ar'));if(!active||e!==epoch||r!==request)return;if(!valid()){halt(t('Study lease expired. Start again.','انتهت جلسة الدراسة. ابدأ من جديد.'));return}
    if(l.id!==id)throw Error('lesson');current=metadata;requested=id;renderLesson(l);$('[data-reader-unit]').textContent=metadata.unitTitle;
-   workspace.hidden=false;renderList();if(focus)heading.focus();status.textContent='';
+   workspace.hidden=false;renderList();if(focus){if(matchMedia('(max-width: 720px)').matches)setOutline(false);heading.focus()}status.textContent='';
    try{await api('/api/v2/learning-progress',{action:'last',id});}catch{if(e===epoch)status.textContent=t('Lesson open; resume marker was not saved.','الدرس مفتوح، لم يتأكد حفظ موضع المتابعة.')}
   }catch(err){if(e===epoch)halt(statusError(err))}
   finally{if(e===epoch&&r===request){busy=false;controls()}}
@@ -67,6 +67,9 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
   }catch(err){if(e===epoch)halt(statusError(err))}
  });
  stop.addEventListener('click',()=>halt());
+ const outline=$('[data-reader-outline-toggle]'),outlineNav=root.querySelector('.hc-reader-nav');
+ function setOutline(expanded){outlineNav.dataset.outlineCollapsed=String(!expanded);outline.setAttribute('aria-expanded',String(expanded))}
+ outline.addEventListener('click',()=>setOutline(outline.getAttribute('aria-expanded')!=='true'));
  search.addEventListener('input',renderList);
  prev.addEventListener('click',()=>{const i=lessons.findIndex(l=>l.id===current?.id);if(i>0)openLesson(lessons[i-1].id,true)});
  next.addEventListener('click',()=>{const i=lessons.findIndex(l=>l.id===current?.id);if(i>=0&&i+1<lessons.length)openLesson(lessons[i+1].id,true)});
@@ -74,7 +77,7 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
  root.addEventListener('pointerdown',()=>{if(active)lastAction=now()});root.addEventListener('keydown',()=>{if(active)lastAction=now()});root.addEventListener('scroll',()=>{if(active)lastAction=now()},{capture:true,passive:true});window.addEventListener('scroll',()=>{if(active)lastAction=now()},{passive:true});
  document.addEventListener('visibilitychange',()=>{if(active&&document.hidden)halt()});window.addEventListener('pagehide',()=>{if(active)halt()});
 });`;
-export const lessonReaderCSS=`
+const originalLessonReaderCSS=`
 .hc-reader{max-width:1320px;margin:1rem auto;display:grid;gap:1rem;min-width:0}
 .hc-reader [hidden]{display:none!important}
 .hc-reader-top{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
@@ -98,4 +101,35 @@ export const lessonReaderCSS=`
 .hc-reader-footer{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap;padding-top:.6rem}
 .hc-reader :focus-visible{outline:3px solid #3296d1;outline-offset:3px}
 @media(max-width:720px){.hc-reader-grid,.hc-reader-session{grid-template-columns:1fr}.hc-reader-nav{position:static;max-height:240px}.hc-reader-body{padding:1rem}.hc-reader-footer button{flex:1 1 auto}.hc-reader-session strong{display:inline-block;margin-inline-end:1rem}}
+`;
+
+
+export const lessonReaderCSS=originalLessonReaderCSS+`
+html[data-hc-academy] .hc-reader{gap:.8rem;margin-block:1rem 2rem}
+html[data-hc-academy] .hc-reader-top{padding:1rem 0;align-items:center;border-block-end:1px solid var(--hc-border);background:transparent}
+html[data-hc-academy] .hc-reader-top h1{font-size:clamp(1.45rem,3vw,2.1rem)}
+html[data-hc-academy] .hc-reader-session{background:linear-gradient(120deg,var(--hc-card),var(--hc-blue-soft));padding:1rem 1.2rem;border-radius:16px}
+html[data-hc-academy] .hc-reader-session h2{font-size:1.05rem;margin:0}
+html[data-hc-academy] .hc-reader-session p{font-size:.88rem;color:var(--hc-muted)}
+html[data-hc-academy] .hc-reader-session [data-reader-status]:empty{display:none}
+html[data-hc-academy] .hc-reader-session [data-reader-clock]{font-size:1.45rem;line-height:1.2}
+html[data-hc-academy] .hc-reader-body{padding:clamp(1rem,4vw,2.4rem);border-radius:18px}
+html[data-hc-academy] .hc-reader-body h2{line-height:1.35;letter-spacing:-.025em}
+html[data-hc-academy] .hc-reader-section{max-width:75ch}
+html[data-hc-academy] .hc-reader-footer{position:static!important;inset:auto!important;background:transparent!important;color:var(--hc-ui-ink);padding:1rem 0 0;border-block-start:1px solid var(--hc-border);z-index:auto}
+html[data-hc-academy] .hc-reader-nav{padding:.85rem;border-radius:15px}
+html[data-hc-academy] .hc-reader-outline-toggle{display:none}
+html[data-hc-academy] .hc-reader-nav :is(summary,button,input){min-height:44px}
+@media(max-width:720px){
+ html[data-hc-academy] .hc-reader-top{padding:.4rem 0;gap:.5rem}
+ html[data-hc-academy] .hc-reader-top .hc-learn-actions{margin:0;gap:.4rem}
+ html[data-hc-academy] .hc-reader-session{padding:.9rem;gap:.4rem}
+ html[data-hc-academy] .hc-reader-nav{max-height:none;overflow:visible;padding:.5rem}
+ html[data-hc-academy] .hc-reader-outline-toggle{display:flex;width:100%;min-height:44px;justify-content:space-between;align-items:center}
+ html[data-hc-academy] .hc-reader-outline-toggle:after{content:'+'}
+ html[data-hc-academy] .hc-reader-outline-toggle[aria-expanded=true]:after{content:'−'}
+ html[data-hc-academy] .hc-reader-nav[data-outline-collapsed=true] #hc-reader-outline{display:none}
+ html[data-hc-academy] .hc-reader-nav[data-outline-collapsed=false] #hc-reader-outline{max-height:48dvh;overflow:auto;margin:.55rem .25rem}
+ html[data-hc-academy] .hc-reader-footer button{min-height:44px}
+}
 `;
