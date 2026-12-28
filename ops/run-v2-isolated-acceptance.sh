@@ -13,8 +13,31 @@ flock -w 120 9
 test "$(df -k --output=avail /var/lib/docker | tail -1)" -ge 5242880
 avail=$(awk '/MemAvailable:/{print $2}' /proc/meminfo)
 test "$avail" -ge 1200000 || { echo ACADEMY_ACCEPTANCE_RAM_GUARD; exit 1; }
-mapfile -t running < <(docker ps --format '{{.ID}} {{.Ports}}' | awk '$0 ~ /:7001->3000\/tcp/ {print $1}')
-test "${#running[@]}" -eq 1 || { echo ACADEMY_RUNTIME_CONTAINER_NOT_UNIQUE; exit 1; }
+# DockPanel may expose the service via its own proxy or network rather than a
+# Docker published port. Narrow candidates by Academy name/image/port and
+# independently require the exact configured PUBLIC_URL and runtime key.
+runtime_id=$(python3 - <<'PY'
+import json,re,subprocess,sys
+entries=subprocess.check_output(["docker","ps","--format","{{json .}}"],text=True).splitlines()
+matches=[]
+for line in entries:
+ row=json.loads(line)
+ candidate=" ".join(str(row.get(k,"")) for k in ("Names","Image","Ports"))
+ if "academy" not in candidate.lower() and not re.search(r"\b7001\b",candidate):continue
+ cid=row.get("ID","")
+ if not re.fullmatch(r"[0-9a-f]{12,64}",cid):continue
+ env=json.loads(subprocess.check_output(["docker","inspect","--format","{{json .Config.Env}}",cid],text=True))
+ selected=dict(x.split("=",1) for x in env if "=" in x)
+ if selected.get("PUBLIC_URL","").rstrip("/")=="https://academy.harrab-cloud.space" and re.fullmatch(r"[a-fA-F0-9]{64}",selected.get("COURSE_KEY","")):
+  matches.append((cid,row.get("Names","")))
+if len(matches)!=1:
+ print("ACADEMY_RUNTIME_CONTAINER_MATCHES="+str(len(matches)),file=sys.stderr)
+ for _,name in matches:print("ACADEMY_MATCH_NAME="+name,file=sys.stderr)
+ sys.exit(1)
+print(matches[0][0])
+PY
+) || { echo ACADEMY_RUNTIME_CONTAINER_NOT_UNIQUE; echo ACADEMY_ISOLATED_ACCEPTANCE_EXIT=1; exit 1; }
+echo ACADEMY_RUNTIME_CONTAINER_VERIFIED
 tag=academy-ci-$(date -u +%Y%m%d%H%M%S)-$$
 network="$tag"
 db="$tag-db"
@@ -33,9 +56,10 @@ cleanup(){
 trap cleanup EXIT
 # Extract only the course key via an owner-authorized local inspection. Never pass
 # production database URL, owner password, or TOTP key to the test containers.
-docker inspect "${running[0]}" | python3 -c '
+docker inspect "$runtime_id" | python3 -c '
 import json,sys,re,pathlib,secrets
 container=json.load(sys.stdin)[0]
+if container.get("State",{}).get("Running") is not True:raise SystemExit("ACADEMY_RUNTIME_STOPPED")
 env=dict(x.split("=",1) for x in container["Config"]["Env"] if "=" in x)
 if env.get("PUBLIC_URL","").rstrip("/")!="https://academy.harrab-cloud.space":raise SystemExit("ACADEMY_RUNTIME_IDENTITY_MISMATCH")
 key=env.get("COURSE_KEY","")
@@ -47,11 +71,16 @@ for label in ["legacy","deployment","activation"]:
  (p/(label+".env")).write_text("COURSE_KEY="+key+"\nACADEMY_TOTP_KEY="+secrets.token_hex(32)+"\nTEST_DATABASE_URL=postgresql://academy_ci_runtime:"+runtime+"@"+db+":5432/academy_test_"+label+"\nTEST_BOOTSTRAP_URL=postgresql://academy_ci_admin:"+admin+"@"+db+":5432/postgres\n")
 ' "$tmp" "$db"
 echo ACADEMY_ISOLATED_CREDENTIALS_READY
-docker image inspect postgres:16 >/dev/null 2>&1 || { echo ACADEMY_POSTGRES16_IMAGE_REQUIRED; exit 1; }
+pg_image=
+for candidate in postgres:16 postgres:16-bookworm postgres:16-alpine; do
+ if docker image inspect "$candidate" >/dev/null 2>&1; then pg_image="$candidate"; break; fi
+done
+test -n "$pg_image" || { echo ACADEMY_POSTGRES16_IMAGE_REQUIRED; exit 1; }
+echo "ACADEMY_TEST_POSTGRES_IMAGE=$pg_image"
 docker build --pull=false -t "$image" "$src"
 echo ACADEMY_CANDIDATE_IMAGE_BUILT
 docker network create --internal "$network" >/dev/null
-docker run -d --name "$db" --network "$network" --env-file "$tmp/pg.env" --memory 512m --cpus 1 --tmpfs /var/lib/postgresql/data:rw,size=512m postgres:16 >/dev/null
+docker run -d --name "$db" --network "$network" --env-file "$tmp/pg.env" --memory 512m --cpus 1 --tmpfs /var/lib/postgresql/data:rw,size=512m "$pg_image" >/dev/null
 for i in {1..60}; do
  if docker exec "$db" pg_isready -U academy_ci_admin -d postgres >/dev/null 2>&1; then break; fi
  sleep 1
