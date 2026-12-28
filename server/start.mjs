@@ -1,3 +1,4 @@
+import {fontFile,serveFont} from './product/fonts.mjs';
 import http from 'node:http'
 import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
@@ -29,6 +30,7 @@ async function boot(){
  if(!input.url.startsWith('/')||input.url.startsWith('//'))return new Response('',{status:400})
  const url=new URL(input.url,origin)
  if(url.origin!==origin)return new Response('',{status:400})
+ const font=await serveFont(url.pathname,input.method);if(font)return font
  const runtime=await serveRuntime(url.pathname,input.method,origin)
  if(runtime)return runtime
  if(url.pathname==='/healthz'){
@@ -64,14 +66,14 @@ async function boot(){
  const r=await route(input)
  const headers=Object.fromEntries(r.headers)
  const responsePath=new URL(input.url,origin).pathname
- const staticRuntime=runtimeFile(responsePath)!==null&&r.status===200
+ const staticRuntime=(runtimeFile(responsePath)!==null||fontFile(responsePath)!==null)&&r.status===200
  if(!staticRuntime)headers['cache-control']='private, no-store'
  headers['x-content-type-options']='nosniff'
  headers['referrer-policy']='same-origin'
  headers['x-frame-options']='DENY'
  headers['content-security-policy']=input.url.split('?')[0]==='/worker.js'?
  "default-src 'none'; script-src https://cdn.jsdelivr.net 'unsafe-eval' 'wasm-unsafe-eval'; connect-src https://cdn.jsdelivr.net":
- "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
+ "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
  const sandboxCsp=runtimeCsp(responsePath,origin)
  if(sandboxCsp){headers['content-security-policy']=sandboxCsp;headers['referrer-policy']='no-referrer';delete headers['x-frame-options']}
  if(responsePath==='/lab')headers['content-security-policy']+='; frame-src '+origin+FRAME_PATH

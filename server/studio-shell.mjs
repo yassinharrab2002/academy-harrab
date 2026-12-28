@@ -37,9 +37,10 @@ function shellParts(l,path,isOwner,allowOwner,returnPath){
  const groups=isOwner?owner:student,home=currentItem(groups,path);
  const alternate=isOwner?entry('/dashboard','home','Student workspace','مساحة الطالب'):allowOwner?entry('/admin/v2/overview','shield','Owner console','لوحة المالك'):null;
  const accountLinks=(alternate?link(alternate,l,path):'')+link(entry('/logout','logout','Sign out','تسجيل الخروج'),l,path);
- const navigation='<nav class="studio-nav" aria-label="'+tr(l,isOwner?'Administration':'Learning workspace',isOwner?'الإدارة':'مساحة التعلم')+'">'+sections(groups,l,path)+'</nav>'+productNav(l)+'<div class="studio-nav-footer">'+accountLinks+'</div>';
- return {header:'<header class="studio-topbar"><div class="studio-topbar-inner">'+brand(l,isOwner)+'<div class="studio-crumb"><span>'+tr(l,isOwner?'Administration':'Learning workspace',isOwner?'الإدارة':'مساحة التعلم')+'</span><span aria-hidden="true">/</span><strong>'+esc(tr(l,home.en,home.ar))+'</strong></div><div class="studio-top-actions">'+localeForm(l,returnPath)+'<button type="button" class="studio-icon-button" data-academy-theme-toggle aria-label="'+tr(l,'Toggle color theme','تبديل المظهر')+'" aria-pressed="false">◐</button>'+(isOwner?'':'<a class="studio-icon-button studio-notify" href="/notifications" aria-label="'+tr(l,'Notifications','الإشعارات')+'">'+studioIcon('bell')+'</a>')+'</div></div></header>',
- sidebar:'<aside class="studio-sidebar">'+navigation+'</aside>',
+ const appearance='<div class="studio-appearance"><label>'+tr(l,'Appearance','المظهر')+'<select data-studio-theme aria-label="'+tr(l,'Color theme','مظهر الألوان')+'"><option value="system">'+tr(l,'System','النظام')+'</option><option value="light">'+tr(l,'Light','فاتح')+'</option><option value="dark">'+tr(l,'Dark','داكن')+'</option></select></label></div>';
+ const navigation='<nav class="studio-nav" aria-label="'+tr(l,isOwner?'Administration':'Learning workspace',isOwner?'الإدارة':'مساحة التعلم')+'">'+sections(groups,l,path)+'</nav>'+productNav(l)+appearance+'<div class="studio-nav-footer">'+accountLinks+'</div>';
+ return {header:'<header class="studio-topbar"><div class="studio-topbar-inner">'+brand(l,isOwner)+'<button type="button" class="studio-collapse studio-icon-button" data-studio-collapse aria-controls="studio-side" aria-label="'+tr(l,'Collapse sidebar','طي القائمة الجانبية')+'" aria-expanded="true">'+studioIcon('menu')+'</button><div class="studio-crumb"><span>'+tr(l,isOwner?'Administration':'Learning workspace',isOwner?'الإدارة':'مساحة التعلم')+'</span><span aria-hidden="true">/</span><strong>'+esc(tr(l,home.en,home.ar))+'</strong></div><div class="studio-top-actions">'+localeForm(l,returnPath)+'<button type="button" class="studio-icon-button" data-academy-theme-toggle aria-label="'+tr(l,'Toggle color theme','تبديل المظهر')+'" aria-pressed="false">◐</button>'+(isOwner?'':'<a class="studio-icon-button studio-notify" href="/notifications" aria-label="'+tr(l,'Notifications','الإشعارات')+'">'+studioIcon('bell')+'</a>')+'</div></div></header>',
+ sidebar:'<aside id="studio-side" class="studio-sidebar">'+navigation+'</aside>',
  drawer:'<dialog id="studio-drawer" class="studio-drawer" aria-labelledby="studio-drawer-title"><div class="studio-drawer-head"><div><small>Harrab Cloud Academy</small><h2 id="studio-drawer-title">'+tr(l,isOwner?'Administration':'Your workspace',isOwner?'الإدارة':'مساحتك')+'</h2></div><button type="button" class="studio-icon-button" data-studio-close aria-label="'+tr(l,'Close navigation','إغلاق القائمة')+'">'+studioIcon('close')+'</button></div>'+navigation+'</dialog>',
  tabs:shortcuts(isOwner,l,path)};
 }
@@ -61,25 +62,33 @@ export function renderStudioDocument(html,path,{signedIn=false,locale='ar',statu
  const p=shellParts(locale,path,isOwner,ownerAccess,returnPath);
  return '<!doctype html><html lang="'+locale+'" dir="'+(locale==='en'?'ltr':'rtl')+'" data-hc-academy="true" data-hc-studio="v3" data-studio-role="'+(isOwner?'owner':'student')+'"><head>'+header+'<link rel="stylesheet" href="/academy-studio.css"><script defer src="/theme.js"></script><script defer src="/academy-studio.js"></script></head><body>'+p.header+'<a class="studio-skip" href="#studio-main">'+tr(locale,'Skip to main content','انتقل إلى المحتوى')+'</a><div class="studio-layout'+(path==='/learn'?' studio-reading':'')+'">'+p.sidebar+'<main id="studio-main" class="studio-main portal" tabindex="-1">'+before+body+'</main></div>'+p.tabs+p.drawer+scripts+'</body></html>';
 }
-export const studioScript=`(()=>{const dialog=document.getElementById('studio-drawer');if(!dialog)return;let trigger=null;const close=()=>{if(dialog.open)dialog.close()};for(const b of document.querySelectorAll('[data-studio-open]'))b.addEventListener('click',()=>{if(dialog.open)return;trigger=b;dialog.showModal()});dialog.querySelector('[data-studio-close]').addEventListener('click',close);dialog.addEventListener('click',e=>{if(e.target===dialog)close()});dialog.addEventListener('close',()=>{trigger?.focus();trigger=null});dialog.querySelectorAll('a').forEach(a=>a.addEventListener('click',close));const media=matchMedia('(min-width: 1000px)');media.addEventListener('change',e=>{if(e.matches)close()});})();`;
+export const studioScript=`(()=>{const dialog=document.getElementById('studio-drawer');if(!dialog)return;let trigger=null;const close=()=>{if(dialog.open)dialog.close()};for(const b of document.querySelectorAll('[data-studio-open]'))b.addEventListener('click',()=>{if(dialog.open)return;trigger=b;dialog.showModal()});dialog.querySelector('[data-studio-close]').addEventListener('click',close);dialog.addEventListener('click',e=>{if(e.target===dialog)close()});dialog.addEventListener('close',()=>{trigger?.focus();trigger=null});dialog.querySelectorAll('a').forEach(a=>a.addEventListener('click',close));const media=matchMedia('(min-width: 1000px)');media.addEventListener('change',e=>{if(e.matches)close()});const toggle=document.querySelector('[data-studio-collapse]');let compact=false;try{compact=localStorage.getItem('academy-rail')==='compact'}catch{}function renderRail(){document.documentElement.dataset.studioRail=compact?'compact':'expanded';toggle?.setAttribute('aria-expanded',String(!compact));toggle?.setAttribute('aria-label',document.documentElement.lang==='en'?(compact?'Expand sidebar':'Collapse sidebar'):(compact?'توسيع القائمة الجانبية':'طي القائمة الجانبية'))}if(toggle){toggle.addEventListener('click',()=>{compact=!compact;try{localStorage.setItem('academy-rail',compact?'compact':'expanded')}catch{}renderRail()});renderRail()}})();`;
 export const studioCSS=`
-/* Academy Studio system. Internal pages never load the previous legacy CSS bundle. */
+/* Academy Studio system. Self-hosted, versioned, subset WOFF2 fonts. No third-party requests. */
+@font-face{font-family:'Academy Inter';src:url('/academy-fonts/v1/inter.woff2') format('woff2');font-style:normal;font-weight:100 900;font-display:swap}
+@font-face{font-family:'Academy Plex Arabic';src:url('/academy-fonts/v1/plex-arabic-400.woff2') format('woff2');font-style:normal;font-weight:400 500;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:'Academy Plex Arabic';src:url('/academy-fonts/v1/plex-arabic-600.woff2') format('woff2');font-style:normal;font-weight:600;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:'Academy Plex Arabic';src:url('/academy-fonts/v1/plex-arabic-700.woff2') format('woff2');font-style:normal;font-weight:700 900;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:'Academy JetBrains';src:url('/academy-fonts/v1/jetbrains.woff2') format('woff2');font-style:normal;font-weight:100 800;font-display:swap}
+html[lang=ar],html [lang=ar]{font-family:'Academy Plex Arabic','Academy Inter',system-ui,sans-serif}
+.studio-main pre,.studio-main code,.studio-main .hc-ide-pane textarea,.studio-main .hc-ide-pane pre{font-family:'Academy JetBrains',ui-monospace,SFMono-Regular,Consolas,monospace;direction:ltr;text-align:left}
+
 :root{
  color-scheme:light;
- --studio-bg:#f5f7fa;--studio-surface:#fff;--studio-ink:#111f32;--studio-muted:#526278;
- --studio-line:#dfe5ed;--studio-blue:#075a98;--studio-soft:#e7f2fb;--studio-navy:#071a31;
- --studio-sidebar:#fbfcfe;--studio-hover:#edf3f8;--studio-focus:#0077bd;--studio-radius:12px;
+ --studio-bg:#f8fafc;--studio-surface:#fff;--studio-ink:#0b1120;--studio-muted:#475569;
+ --studio-line:#e2e8f0;--studio-blue:#4338ca;--studio-soft:#eef2ff;--studio-navy:#0b1120;
+ --studio-sidebar:#fbfcfe;--studio-hover:#f1f5f9;--studio-focus:#4338ca;--studio-radius:12px;
  --hc-bg:var(--studio-bg);--hc-card:var(--studio-surface);--hc-ui-ink:var(--studio-ink);
  --hc-muted:var(--studio-muted);--hc-border:var(--studio-line);--hc-blue-soft:var(--studio-soft);
  --hc-soft:var(--studio-hover);--hc-ui-action:var(--studio-blue);--hc-text:var(--studio-ink);
  --hc-ui-line:var(--studio-line);--hc-ui-panel:var(--studio-hover);
- font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+ font-family:'Academy Inter',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
  font-size:16px;line-height:1.5;color:var(--studio-ink);background:var(--studio-bg)
 }
 :root[data-academy-theme=dark]{
  color-scheme:dark;--studio-bg:#0d1725;--studio-surface:#142236;--studio-sidebar:#101e2e;
- --studio-ink:#f0f5fc;--studio-muted:#a9b9cc;--studio-line:#2a3c52;--studio-blue:#7cc7ff;
- --studio-soft:#173953;--studio-hover:#1a2b40;--studio-focus:#80cdff
+ --studio-ink:#f0f5fc;--studio-muted:#a9b9cc;--studio-line:#2a3c52;--studio-blue:#a5b4fc;
+ --studio-soft:#272b55;--studio-hover:#1a2b40;--studio-focus:#a5b4fc
 }
 *,*:before,*:after{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -105,7 +114,7 @@ small{font-size:.8rem}
 .studio-skip:focus{transform:none}
 .studio-topbar{position:sticky;top:0;z-index:20;background:var(--studio-surface);border-bottom:1px solid var(--studio-line)}
 .studio-topbar-inner{max-width:1920px;margin:auto;display:flex;align-items:center;min-height:64px;gap:1.25rem;padding:0 1.3rem}
-.studio-brand{display:flex;align-items:center;gap:.65rem;width:234px;min-width:0;flex:none;color:var(--studio-ink);text-decoration:none!important}
+.studio-brand{display:flex;align-items:center;gap:.65rem;width:242px;min-width:0;flex:none;color:var(--studio-ink);text-decoration:none!important}
 .studio-brand img{width:36px;height:36px;border-radius:10px;flex:none}
 .studio-brand span{min-width:0;display:grid;line-height:1.15;gap:.15rem}
 .studio-brand b{font-size:.94rem;font-weight:750;white-space:nowrap}
@@ -116,7 +125,7 @@ small{font-size:.8rem}
 .studio-icon-button,.studio-language button{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:42px;min-width:42px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--studio-ink);text-decoration:none!important;font-size:.8rem;font-weight:660;padding:.4rem .6rem}
 .studio-icon-button:hover,.studio-language button:hover{background:var(--studio-hover)}
 .studio-language{margin:0;padding:0}
-.studio-layout{max-width:1920px;margin:auto;display:grid;grid-template-columns:248px minmax(0,1fr);min-height:calc(100dvh - 64px)}
+.studio-layout{max-width:1920px;margin:auto;display:grid;grid-template-columns:256px minmax(0,1fr);min-height:calc(100dvh - 64px)}
 .studio-sidebar{position:sticky;top:64px;align-self:start;max-height:calc(100dvh - 64px);overflow:auto;scrollbar-width:thin;background:var(--studio-sidebar);border-inline-end:1px solid var(--studio-line);padding:1.05rem .7rem 1.4rem}
 .studio-nav{display:grid;gap:1.05rem}
 .studio-nav-group{display:grid;gap:.16rem}
@@ -156,9 +165,9 @@ html[lang=ar] .studio-main .academyBanner .tag{letter-spacing:0;text-transform:n
 .studio-main details[open]>summary{margin-bottom:.65rem}
 .studio-main .tag,.hc-hero-pill,.studio-badge{display:inline-flex;align-items:center;gap:.3rem;align-self:start;justify-self:start;font-size:.75rem;font-weight:670;color:var(--studio-blue);background:var(--studio-soft);padding:.25rem .55rem;border-radius:5px;line-height:1.35;max-width:100%}
 .studio-main .btn,.studio-main .hc-learn-btn,.studio-main button[type=submit]{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:44px;border:1px solid var(--studio-line);border-radius:8px;font-size:.86rem;font-weight:650;padding:.55rem .85rem;background:var(--studio-surface);color:var(--studio-ink);line-height:1.25;text-decoration:none!important;white-space:normal;max-width:100%;cursor:pointer}
-.studio-main .btn.primary,.studio-main .hc-learn-btn.primary,.studio-main button[type=submit].primary{background:#075a98;border-color:#075a98;color:#fff}
+.studio-main .btn.primary,.studio-main .hc-learn-btn.primary,.studio-main button[type=submit].primary{background:#4338ca;border-color:#4338ca;color:#fff}
 .studio-main :is(.btn,.hc-learn-btn):hover{background:var(--studio-hover)}
-.studio-main :is(.btn,.hc-learn-btn).primary:hover{background:#064c81;color:#fff}
+.studio-main :is(.btn,.hc-learn-btn).primary:hover{background:#3730a3;color:#fff}
 .studio-main label{display:grid;gap:.35rem;color:var(--studio-ink);font-size:.83rem;font-weight:620;margin:.45rem 0}
 .studio-main label:has(input[type=radio]),.studio-main label:has(input[type=checkbox]){display:flex;align-items:center;gap:.45rem}
 .studio-main :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){width:100%;min-width:0;min-height:44px;font-size:1rem;border:1px solid var(--studio-line);border-radius:8px;background:var(--studio-surface);padding:.55rem .65rem}
@@ -169,7 +178,7 @@ html[lang=ar] .studio-main .academyBanner .tag{letter-spacing:0;text-transform:n
 .studio-main th{font-size:.75rem;background:var(--studio-hover);color:var(--studio-muted);font-weight:700}
 .studio-main code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
 .studio-main pre{border-radius:8px;background:#0d2034;color:#e6f1ff;padding:1rem;overflow:auto;max-width:100%;font: .88rem/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;text-align:left;direction:ltr}
-.studio-main progress{width:100%;height:8px;appearance:none;-webkit-appearance:none;border:0;border-radius:999px;background:var(--studio-line);overflow:hidden;accent-color:#147ebc}.studio-main progress::-webkit-progress-bar{background:var(--studio-line);border-radius:999px}.studio-main progress::-webkit-progress-value{background:#1686c4;border-radius:999px}.studio-main progress::-moz-progress-bar{background:#1686c4;border-radius:999px}
+.studio-main progress{width:100%;height:8px;appearance:none;-webkit-appearance:none;border:0;border-radius:999px;background:var(--studio-line);overflow:hidden;accent-color:#147ebc}.studio-main progress::-webkit-progress-bar{background:var(--studio-line);border-radius:999px}.studio-main progress::-webkit-progress-value{background:#6366f1;border-radius:999px}.studio-main progress::-moz-progress-bar{background:#6366f1;border-radius:999px}
 .studio-main [role=alert]{border-inline-start:3px solid #c45a20;background:var(--studio-hover);padding:.65rem}
 .studio-main [role=status]:empty{display:none}
 .studio-tabbar,.studio-drawer{display:none}
@@ -349,4 +358,20 @@ html[lang=ar] .studio-main .academyBanner .tag{letter-spacing:0;text-transform:n
 .studio-op-stat strong,.studio-plan strong{font-size:1.55rem;line-height:1.25}
 .studio-plan .btn{justify-self:start;margin-top:.4rem}
 @media(max-width:700px){.studio-op-panel{padding:.85rem}.studio-main .studio-operation-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}.studio-main .studio-operation-tabs .btn{min-width:0;min-height:44px;padding:.35rem;font-size:.75rem}.studio-person-header{grid-template-columns:32px minmax(0,1fr)}.studio-person-expiry{grid-column:2}.studio-main .studio-person-row{padding:.7rem}.studio-form-grid,.studio-plan-grid{grid-template-columns:1fr}}
+
+.studio-appearance{padding:.7rem .65rem;border-top:1px solid var(--studio-line);margin-top:.5rem}
+.studio-appearance label{display:grid;gap:.3rem;color:var(--studio-muted);font-size:.76rem;font-weight:650}
+.studio-appearance select{max-width:100%;min-height:40px;padding:.35rem .5rem;background:var(--studio-surface);border:1px solid var(--studio-line);border-radius:8px;color:var(--studio-ink)}
+.studio-collapse{display:flex;flex:none}
+@media(min-width:1000px){
+ html[data-studio-rail=compact] .studio-layout{grid-template-columns:74px minmax(0,1fr)}
+ html[data-studio-rail=compact] .studio-topbar .studio-brand{width:auto;max-width:242px}
+ html[data-studio-rail=compact] .studio-sidebar{padding:.65rem .45rem;overflow-x:hidden}
+ html[data-studio-rail=compact] .studio-sidebar .studio-nav-group h2,html[data-studio-rail=compact] .studio-sidebar .studio-nav-link span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ html[data-studio-rail=compact] .studio-sidebar .studio-nav-link{justify-content:center;padding:.55rem;gap:0}
+ html[data-studio-rail=compact] .studio-sidebar .studio-nav-group{padding-block-end:.5rem;border-bottom:1px solid var(--studio-line)}
+ html[data-studio-rail=compact] .studio-sidebar .studio-products,html[data-studio-rail=compact] .studio-sidebar .studio-appearance{display:none}
+}
+@media(max-width:999px){.studio-collapse{display:none}}
+@media(prefers-reduced-motion:no-preference){.studio-nav-link,.studio-icon-button,.product-btn{transition:background-color 160ms ease,color 160ms ease,border-color 160ms ease}}
 `;

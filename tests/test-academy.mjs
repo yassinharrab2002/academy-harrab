@@ -24,7 +24,7 @@ for(const p of ['dashboard','settings','notifications','achievements','help','ad
 assert.match(await call('responsive.css'),/prefers-reduced-motion/)
 assert.match(await call('theme.js'),/localStorage/)
 for(const p of ['dashboard','settings','notifications','achievements','help'])assert.match(await call(p,'s'),/aria-label="Harrab Cloud Academy"/)
-assert.match(await call('dashboard?lang=en','s'),/data-learning-dashboard/)
+assert.match(await call('dashboard?lang=en','s'),/data-product-dashboard/)
 assert.match(await call('roadmap?lang=en','s'),/data-learning-roadmap/)
 await call('admin/overview','s',null,403)
 await call('learn','',null,302)

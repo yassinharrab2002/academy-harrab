@@ -35,3 +35,9 @@ P06 — Complete localization and cross-cutting acceptance: source-approved tran
 ## Deployment/rollback
 
 Development only. Migration ledger rejects unknown migrations/hash drift. Any new additive migration requires an exact compatible rollback image and staged test against an existing schema before production. Activate no new entitlement or public profile by default; owner-controlled publication remains explicit. An encrypted database backup is recommended before any production migration; code rollback is not data recovery. Do not run arbitrary user Python or terminal commands on harrab-server. Do not change the existing Academy database URL, secret keys, domain, or DockPanel service identity.
+
+### P01 implementation checkpoint
+- Implemented independent product dashboard with actual 84-day indexed usage history, capped study-day streak, transparent derived XP, real exam passed units, recommendations from currently permitted lessons, allowance, weekly study goal and functional tool destinations.
+- Local pinned font assets (Inter, IBM Plex Sans Arabic, JetBrains Mono) are streamed only from a small same-origin allowlist with immutable cache; no external font requests. Explicit light/dark/system preference and a keyboard-accessible desktop collapsible sidebar.
+- Verified 92 V2 tests + 25 UI tests (117 total). Chromium fixture: 12 dashboard checks, Arabic/English × 390/768/1366 × light/dark, no horizontal overflow, local fonts, mobile drawer, desktop collapse. Browser used synthetic fixture values, not live statistics. No migration or production update.
+- Daily graded challenges, full calendar/skill intelligence, profile and IDE enhancements continue in subsequent milestones.
