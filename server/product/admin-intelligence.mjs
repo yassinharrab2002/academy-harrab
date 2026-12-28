@@ -1,3 +1,4 @@
+import {readBackupStatus} from './backup-status.mjs';
 import {authObservationSummary} from './security-observations.mjs';
 import {englishQuestion} from '../v2/assessment-localization.mjs';
 import {readTelemetrySummary} from './ide-telemetry.mjs';
@@ -34,7 +35,7 @@ export async function readAdminProduct(db,actor,{section,day,now,course,page=1})
  if(section==='localization')return curriculumLocalization(course,page);
  if(section==='health'){
   const startMs=performance.now(),d=await first(db,"SELECT count(*)::int migrations,pg_database_size(current_database())::bigint bytes FROM schema_history");
-  return {database:true,migrations:d.migrations,databaseBytes:Number(d.bytes),queryMs:Math.max(0,Math.round(performance.now()-startMs)),uptime:Math.floor(process.uptime()),rssMiB:Math.round(process.memoryUsage().rss/1048576),node:process.versions.node};
+  return {database:true,migrations:d.migrations,databaseBytes:Number(d.bytes),backup:await readBackupStatus(now,d.migrations),queryMs:Math.max(0,Math.round(performance.now()-startMs)),uptime:Math.floor(process.uptime()),rssMiB:Math.round(process.memoryUsage().rss/1048576),node:process.versions.node};
  }
  if(section==='lab'){
   const counts=await first(db,"SELECT (SELECT count(*)::int FROM ide_workspaces WHERE uid<>?) workspaces,(SELECT count(*)::int FROM ide_workspaces WHERE uid<>? AND updated_at>=?) updated,(SELECT count(*)::int FROM ide_workspace_versions WHERE uid<>?) versions,(SELECT count(*)::int FROM drafts WHERE uid<>?) legacy,(SELECT count(*)::int FROM ide_project_workspaces WHERE uid<>?) projects,(SELECT count(*)::int FROM ide_project_versions WHERE uid<>?) project_versions",actor,actor,now-86400,actor,actor,actor,actor);

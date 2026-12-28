@@ -1,3 +1,4 @@
+import {renderProductAuth} from './product/auth-ui.mjs';
 import {noteAuthEvent} from './product/security-observations.mjs';
 import {renderStudioDocument} from './studio-shell.mjs';
 import {localeOf} from './i18n.mjs'
@@ -52,26 +53,9 @@ export async function identity(db,req){
  return (await db.query('SELECT i.uid AS "userId",i.email FROM sessions s JOIN identities i ON i.uid=s.uid WHERE s.digest=$1 AND s.expires>extract(epoch from now())',[getToken(req)])).rows[0]
 }
 const redirect=(to,session)=>new Response(null,{status:303,headers:{Location:to,'Set-Cookie':session,'Cache-Control':'no-store','X-Robots-Tag':'noindex'}})
-const forms=(kind,message='',status=200)=>{
- const signup=kind==='register',logout=kind==='logout'
- const title=logout?'تسجيل الخروج':signup?'إنشاء حساب':'تسجيل الدخول'
- return new Response(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
- <p role="alert">${message}</p>
- ${logout?'':`<label>البريد الإلكتروني<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>كلمة المرور · 12 حرفًا على الأقل<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
- ${kind==='login'?'<label>رمز المصادقة الثنائية (إن كانت مفعلة)<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="32"></label>':''}
- <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'إلغاء':signup?'لدي حساب':'حساب جديد'}</a>${kind==='login'?'<p><a href="/password/recover">نسيت كلمة المرور؟</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
-}
+const forms=(kind,message='',status=200)=>new Response(renderProductAuth(kind,'ar',message),{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex'}})
 const authMessages={"تسجيل الخروج":"Sign out","إنشاء حساب":"Create account","تسجيل الدخول":"Sign in","البريد الإلكتروني":"Email","كلمة المرور · 12 حرفًا على الأقل":"Password · at least 12 characters","رمز المصادقة الثنائية (إن كانت مفعلة)":"Authenticator or recovery code (if enabled)","إلغاء":"Cancel","لدي حساب":"I have an account","حساب جديد":"New account","نسيت كلمة المرور؟":"Forgot password?","راجع البريد وطول كلمة المرور.":"Check your email and password length.","محاولات كثيرة. حاول لاحقًا.":"Too many attempts. Try again later.","التسجيل مغلق مؤقتًا.":"Registration is temporarily closed.","تعذر إنشاء الحساب. جرّب تسجيل الدخول.":"Could not create account. Try signing in.","الحساب موجود":"Account already exists","بيانات الدخول غير صحيحة.":"Invalid sign-in details.","أدخل رمز المصادقة الثنائية الصحيح.":"Enter a valid authenticator or recovery code.","أعد المحاولة برمز جديد.":"Try again with a new code.","الحساب موقوف.":"Account suspended."}
-const formsEnglish=(kind,message='',status=200)=>{
- message=authMessages[message]||message
- const signup=kind==='register',logout=kind==='logout'
- const title=logout?'Sign out':signup?'Create account':'Sign in'
- return new Response(`<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/modern.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><script src="/theme.js"></script><header><div class="wrap bar"><a href="/" class="logo">Academy Harrab</a></div></header><main class="wrap portal" style="max-width:540px"><form action="/${kind}" method="post"><h2>${title}</h2>
- <p role="alert">${message}</p>
- ${logout?'':`<label>Email<input dir="ltr" type="email" name="email" required maxlength="180" autocomplete="username"></label><label>Password · at least 12 characters<input dir="ltr" required type="password" name="password" minlength="12" maxlength="160" autocomplete="${signup?'new-password':'current-password'}"></label>`}
- ${kind==='login'?'<label>Authenticator or recovery code (if enabled)<input name="code" inputmode="text" autocomplete="one-time-code" maxlength="32"></label>':''}
- <button class="btn primary">${title}</button> <a class="btn" href="/${logout?'account':signup?'login':'register'}">${logout?'Cancel':signup?'I have an account':'New account'}</a>${kind==='login'?'<p><a href="/password/recover">Forgot password?</a></p>':''}</form></main></html>`,{status,headers:{'content-type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex','X-Content-Type-Options':'nosniff'}})
-}
+const formsEnglish=(kind,message='',status=200)=>new Response(renderProductAuth(kind,'en',authMessages[message]||message),{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex'}})
 export async function revokeOtherSessions(db,req){
  const user=await identity(db,req)
  if(!user)return new Response('Unauthorized',{status:401})
@@ -110,8 +94,7 @@ export async function changePassword(db,req){
 let active=0
 const attempts=new Map()
 function closedRegistration(locale,status){
- const en=locale==='en',title=en?'Registration unavailable':'التسجيل غير متاح';
- return new Response('<!doctype html><html lang="'+(en?'en" dir="ltr':'ar" dir="rtl')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/portal.css"><main class="wrap portal"><h1>'+title+'</h1><p>'+(en?'Existing accounts can still sign in.':'يمكن لأصحاب الحسابات الحالية تسجيل الدخول.')+'</p><a class="btn primary" href="/login">'+(en?'Sign in':'تسجيل الدخول')+'</a></main></html>',{status,headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
+ return new Response(renderProductAuth('register',locale,'',true),{status,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex'}})
 }
 export async function auth(db,req,kind){
  let locale=localeOf(req);
@@ -189,7 +172,8 @@ export async function recovery(db,req,issue=false){
  return new Response(renderStudioDocument(html,'/admin/password-reset',{signedIn:true,ownerAccess:true,locale}),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
 
  }
- if(req.method==='GET'&&!issue)return new Response('<!doctype html><html lang="'+locale+'" dir="'+(locale==='en'?'ltr':'rtl')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+t('Password recovery','استعادة كلمة المرور')+'</title><link rel="stylesheet" href="/responsive.css"></head><body><main class="wrap portal"><h1>'+t('Password recovery','استعادة كلمة المرور')+'</h1><p>'+t('Request a temporary code from the Academy owner through a trusted channel.','اطلب رمزًا مؤقتًا من إدارة الأكاديمية عبر قناة موثوقة.')+'</p><form method="post"><label>'+t('Recovery code','الرمز')+'<input name="token" required maxlength="64"></label><label>'+t('New password','كلمة المرور الجديدة')+'<input type="password" name="password" required minlength="12" maxlength="160" autocomplete="new-password"></label><label>'+t('Confirm password','التأكيد')+'<input type="password" name="confirm" required minlength="12" maxlength="160" autocomplete="new-password"></label><button class="btn primary">'+t('Recover account','استعادة الحساب')+'</button></form><a href="/login">'+t('Sign in','تسجيل الدخول')+'</a></main></body></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+ if(req.method==='GET'&&!issue)return new Response(renderProductAuth('recover',locale),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+
  if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply(t('Forbidden','ممنوع'),403)
  const data=new URLSearchParams(await req.text())
  const owner=JSON.parse((await db.query("SELECT data FROM records WHERE kind='owner' AND id='primary'")).rows[0]?.data||'{}').uid

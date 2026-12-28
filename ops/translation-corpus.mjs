@@ -13,6 +13,7 @@ if(!['export','seal','export-assessments','seal-assessments'].includes(mode)||!s
 const raw=readFileSync(sourcePath),dec=createDecipheriv('aes-256-gcm',Buffer.from(key,'hex'),raw.subarray(0,12));dec.setAuthTag(raw.subarray(12,28));
 const payload=JSON.parse(gunzipSync(Buffer.concat([dec.update(raw.subarray(28)),dec.final()])));
 const course=payload.course;
+function englishDisplayText(value,original){if(typeof value!=='string'||typeof original!=='string')return false;const runs=value.match(/\p{Script=Arabic}+/gu)||[];if(!runs.length)return true;const ar=runs.reduce((n,v)=>n+v.length,0),latin=(value.match(/\p{Script=Latin}/gu)||[]).length;return runs.every(v=>original.includes(v))&&(ar<=12&&latin>=ar||ar<=64&&latin>=3*ar)}
 const fields=['title','info','depth','tip','task'];
 const plain=(lesson,k)=>typeof lesson?.[k]==='string'?lesson[k]:'';
 const fingerprint=l=>createHash('sha256').update(JSON.stringify(fields.map(k=>[k,plain(l,k)]))).digest('hex');
@@ -30,8 +31,8 @@ else if(mode==='seal-assessments'){
  if(resolve(sourcePath)===resolve(outputPath)||resolve(inputPath)===resolve(outputPath))throw Error('Refusing to overwrite source.');
  const input=JSON.parse(readFileSync(inputPath,'utf8')),result={};
  if(input.schema!==1||input.locale!=='en'||!input.questions||JSON.stringify(Object.keys(input.questions).sort())!==JSON.stringify(Object.keys(questions).sort()))throw Error('Incomplete question manifest.');
- const valid=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/\p{Script=Arabic}/u.test(v);
- for(const [id,q] of Object.entries(questions)){const r=input.questions[id];if(r?.source!==q.source||r.code!==q.code||!valid(r.title,160)||!valid(r.question,8000)||!Array.isArray(r.options)||r.options.length!==3||new Set(r.options).size!==3||!r.options.every(x=>valid(x,2000)))throw Error('Invalid question translation '+id);result[id]={source:r.source,title:r.title,question:r.question,options:r.options}}
+ const valid=(v,n,original)=>typeof v==='string'&&v.trim()&&v.length<=n&&englishDisplayText(v,original);
+ for(const [id,q] of Object.entries(questions)){const r=input.questions[id];if(r?.source!==q.source||r.code!==q.code||!valid(r.title,160,q.title)||!valid(r.question,8000,q.question)||!Array.isArray(r.options)||r.options.length!==3||new Set(r.options).size!==3||!r.options.every((x,i)=>valid(x,2000,q.options[i])))throw Error('Invalid question translation '+id);result[id]={source:r.source,title:r.title,question:r.question,options:r.options}}
  course.translations={...(course.translations||{}),en:{...(course.translations?.en||{}),questions:result}};writeSealed(outputPath);console.log('ACADEMY_ASSESSMENT_TRANSLATION_SEALED questions='+Object.keys(result).length);
 }
 else if(mode==='export'){process.stdout.write(JSON.stringify(source,null,2)+'\n');}
@@ -42,7 +43,7 @@ else{
  const assertKeys=(actual,expected)=>{if(JSON.stringify(Object.keys(actual).sort())!==JSON.stringify(Object.keys(expected).sort()))throw Error('Incomplete or unexpected translation IDs.')};
  assertKeys(translated.lessons,source.lessons);assertKeys(translated.units,source.units);
  const english={lessons:{},units:{}};
- const check=(val,original,limit)=>typeof val==='string'&&val.length<=limit&&Boolean(val.trim())===Boolean(original.trim())&&(!val||!/\p{Script=Arabic}/u.test(val));
+ const check=(val,original,limit)=>typeof val==='string'&&val.length<=limit&&Boolean(val.trim())===Boolean(original.trim())&&englishDisplayText(val,original);
  for(const [id,original] of Object.entries(source.lessons)){
   const row=translated.lessons[id];if(row?.source!==original.source||!row.text)throw Error('Source mismatch: '+id);
   assertKeys(row.text,original.text);

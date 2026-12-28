@@ -1,3 +1,4 @@
+import {productAuthCSS,productAuthScript} from './product/auth-ui.mjs';
 import {renderContentSchedule,contentScheduleScript} from './product/content-schedule-ui.mjs';
 import {MEDIA_LIMIT,readMediaLibrary,storeMedia,getMedia,deleteMedia} from './product/media-library.mjs';
 import {renderMediaLibrary,mediaLibraryScript} from './product/media-library-ui.mjs';
@@ -221,6 +222,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-curriculum-builder.js')return send(curriculumBuilderScript,'text/javascript')
  if(path==='academy-curriculum-builder.css')return send(curriculumBuilderCSS,'text/css')
+ if(path==='academy-product-auth.css')return send(productAuthCSS,'text/css')
+ if(path==='academy-product-auth.js')return send(productAuthScript,'text/javascript')
  if(path==='academy-content-schedule.js')return send(contentScheduleScript,'text/javascript')
  if(path==='academy-media-library.js')return send(mediaLibraryScript,'text/javascript')
  if(path==='academy-notices.js')return send(noticesScript,'text/javascript')

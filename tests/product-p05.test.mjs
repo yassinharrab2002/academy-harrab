@@ -64,3 +64,11 @@ test('scheduled publication allows only editorial changes to the identical relea
  for(const next of [{...old,settings:{availability:'maintenance'}},{...old,nodes:[{...old.nodes[0],parent_id:'elsewhere'}]},{...old,nodes:[...old.nodes,{id:'new'}]},{...old,nodes:[{...old.nodes[0],new_permission:'grant'}]},{...old,policies:[{features:['exams']}]}])assert.equal(contentOnlyCompatible(old,next),false);
  assert.match(renderContentSchedule(null,null,[],'en',1798459200),/Scheduled content publication/);new Function(contentScheduleScript);
 });
+
+test('backup status is never invented: verified schema, freshness and explicit restore required',async()=>{
+ const {validateBackupStatus,readBackupStatus}=await import('../server/product/backup-status.mjs');
+ const now=1798459200,ok={schema:1,verified_at:now,migrations:11,artifact_sha256:'a'.repeat(64),encrypted_bytes:120000,restore_verified:true};
+ assert.equal(validateBackupStatus(ok,now,11).state,'verified');assert.equal(validateBackupStatus(ok,now,10).state,'stale');assert.equal(validateBackupStatus(ok,now+49*3600,11).state,'stale');
+ assert.equal(validateBackupStatus({...ok,restore_verified:false},now,11).state,'unverified');assert.equal(validateBackupStatus({...ok,verified_at:now+600},now,11).state,'unverified');
+ assert.equal((await readBackupStatus(now,11)).state,'unverified');
+});

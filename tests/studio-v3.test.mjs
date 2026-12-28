@@ -43,3 +43,26 @@ test('English lesson text is bound to original source, cannot expose answer or t
 });
 
 test('all 24 reference articles have English explanations, tips, exercises and self-checks',async()=>{const {referenceEnglish}=await import('../server/product/reference-en.mjs');assert.equal(referenceEnglish.length,24);for(const r of referenceEnglish){assert.equal(r.length,9);assert.ok(r.every(v=>typeof v==='string'&&v.trim()&&!/\p{Script=Arabic}/u.test(v)));assert.notEqual(r[6],r[7])}});
+
+test('V4 auth pages preserve exact form actions and credential field names in both languages',async()=>{
+ const {renderProductAuth,productAuthScript,productAuthCSS}=await import('../server/product/auth-ui.mjs');
+ for(const l of ['ar','en']){
+  for(const kind of ['login','register','recover','logout']){
+   const h=renderProductAuth(kind,l,'');assert.match(h,/data-product-auth/);assert.match(h,new RegExp('lang="'+l+'" dir="'+(l==='ar'?'rtl':'ltr')+'"'));
+   assert.match(h,new RegExp('action="'+(kind==='recover'?'/password/recover':'/'+kind)+'" method="post"'));
+   if(kind==='login'){for(const field of ['email','password','code'])assert.match(h,new RegExp('name="'+field+'"'))}
+   if(kind==='register'){assert.match(h,/name="email"/);assert.match(h,/name="password"/);assert.doesNotMatch(h,/name="code"/)}
+   if(kind==='recover'){for(const field of ['token','password','confirm'])assert.match(h,new RegExp('name="'+field+'"'))}
+   assert.doesNotMatch(h,/https:\/\/(?:fonts|cdn)/)
+  }
+ }
+ assert.match(productAuthCSS,/academy-fonts\/v1\/inter.woff2/);new Function(productAuthScript);
+});
+
+test('literal Arabic examples inside translated English learning text remain LTR',async()=>{
+ const {englishDisplayText,lessonLanguage}=await import('../server/v2/lesson-localization.mjs');
+ assert.equal(englishDisplayText('Print أهلا','اطبع أهلا'),true);
+ assert.equal(lessonLanguage('Print أهلا'),'en');
+ assert.equal(englishDisplayText('Print مرحبا','اطبع أهلا'),false);
+ assert.equal(englishDisplayText('هذه فقرة عربية كاملة','هذه فقرة عربية كاملة'),false);
+});
