@@ -284,7 +284,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const record=/^[a-f0-9]{48}$/.test(token)?await q("SELECT data FROM records WHERE kind='certificate' AND data::jsonb->>'token'=? LIMIT 1",token).first():null
  const cert=record?JSON.parse(record.data):null
  const valid=cert&&!cert.revoked
- return send(top+`<title>التحقق من الشهادة | Academy Harrab</title></head><body>${nav(!!identity)}<main class="wrap portal"><section class="academyBanner"><h1>التحقق من شهادة الإتمام</h1><p>تحقق من سجل الإصدار لدى الأكاديمية.</p></section><form method="get" action="/verify-certificate"><label>رقم الشهادة<input name="token" maxlength="48" required value="${esc(token.slice(0,48))}"></label><button class="btn primary">تحقق</button></form>${valid?'<article><h2>شهادة إتمام صالحة</h2><p>'+esc(cert.course)+'</p><p>الوحدات المجتازة: '+esc(cert.units)+'</p><p>تاريخ الإصدار: '+esc(new Date(cert.issued*1000).toISOString().slice(0,10))+'</p><p>لا تعرض هذه الصفحة هوية الطالب أو بريده الإلكتروني.</p></article>':token?'<p role="status">الشهادة غير موجودة أو ملغاة.</p>':''}</main></body></html>`)
+ const t=(en,ar)=>locale==='en'?en:ar,head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+ return send(head+'<title>'+t('Verify certificate','التحقق من الشهادة')+' | Academy</title></head><body>'+nav(!!identity)+'<main class="wrap portal"><section class="academyBanner"><h1>'+t('Verify a completion certificate','التحقق من شهادة الإتمام')+'</h1><p>'+t('Check the Academy issuance record.','تحقق من سجل الإصدار لدى الأكاديمية.')+'</p></section><form method="get" action="/verify-certificate"><input type="hidden" name="lang" value="'+locale+'"><label>'+t('Certificate number','رقم الشهادة')+'<input name="token" dir="ltr" maxlength="48" required value="'+esc(token.slice(0,48))+'"></label><button class="btn primary">'+t('Verify','تحقق')+'</button></form>'+(valid?'<article><h2>'+t('Valid completion certificate','شهادة إتمام صالحة')+'</h2><p>'+esc(cert.course)+'</p><p>'+t('Units passed: ','الوحدات المجتازة: ')+esc(cert.units)+'</p><p>'+t('Issued: ','تاريخ الإصدار: ')+esc(new Date(cert.issued*1000).toISOString().slice(0,10))+'</p><p>'+t('This page does not disclose the student’s identity or email.','لا تعرض هذه الصفحة هوية الطالب أو بريده الإلكتروني.')+'</p></article>':token?'<p role="status">'+t('Certificate not found or revoked.','الشهادة غير موجودة أو ملغاة.')+'</p>':'')+'</main></body></html>');
+
  }
  if(!path||['courses','about'].includes(path)){
   if(post)fail('طريقة غير مقبولة',405);
@@ -966,7 +968,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(['api/v2/assessment/start','api/v2/assessment/submit'].includes(path)){
  if(!post)fail('طريقة غير مقبولة',405)
  try{
-  const context={actor:id,admin,day,now,active:runtime?.enabled===true}
+  const context={actor:id,admin,day,now,locale,active:runtime?.enabled===true}
   return json(await (path.endsWith('/start')?startAssessment(db,C,context,body):submitAssessment(db,C,context,body)))
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }

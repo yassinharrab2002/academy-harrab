@@ -9,7 +9,7 @@ import {gzipSync,gunzipSync} from 'node:zlib';
 const key=process.env.COURSE_KEY;
 if(!/^[a-f0-9]{64}$/i.test(key||''))throw Error('COURSE_KEY must be available locally; do not paste or print it.');
 const [mode,sourcePath,inputPath,outputPath]=process.argv.slice(2);
-if(!['export','seal'].includes(mode)||!sourcePath||mode==='seal'&&(!inputPath||!outputPath))throw Error('Usage: export <academy.enc> | seal <academy.enc> <english.json> <translated-academy.enc>');
+if(!['export','seal','export-assessments','seal-assessments'].includes(mode)||!sourcePath||mode.startsWith('seal')&&(!inputPath||!outputPath))throw Error('Usage: export <academy.enc> | seal <academy.enc> <english.json> <translated-academy.enc> | export-assessments <academy.enc> | seal-assessments <academy.enc> <english-questions.json> <translated-academy.enc>');
 const raw=readFileSync(sourcePath),dec=createDecipheriv('aes-256-gcm',Buffer.from(key,'hex'),raw.subarray(0,12));dec.setAuthTag(raw.subarray(12,28));
 const payload=JSON.parse(gunzipSync(Buffer.concat([dec.update(raw.subarray(28)),dec.final()])));
 const course=payload.course;
@@ -17,7 +17,24 @@ const fields=['title','info','depth','tip','task'];
 const plain=(lesson,k)=>typeof lesson?.[k]==='string'?lesson[k]:'';
 const fingerprint=l=>createHash('sha256').update(JSON.stringify(fields.map(k=>[k,plain(l,k)]))).digest('hex');
 const source={schema:1,locale:'en',lessons:Object.fromEntries(course.parts.flat().map(l=>[l.id,{source:fingerprint(l),text:Object.fromEntries(fields.map(k=>[k,plain(l,k)]))}])),units:Object.fromEntries(course.units.map((u,i)=>[String(i),{source:typeof u?.[0]==='string'?u[0]:'',text:typeof u?.[0]==='string'?u[0]:''}]))};
-if(mode==='export'){process.stdout.write(JSON.stringify(source,null,2)+'\n');}
+// The option list is the exact sorted presentation order used by examBank.
+// No answer selection, explanation, hidden tests or solutions are exported.
+const questions=Object.fromEntries(course.parts.flat().filter(q=>typeof q.q==='string'&&q.q.trim()&&Array.isArray(q.opts)&&q.opts.length===3&&q.opts.every(x=>typeof x==='string')&&new Set(q.opts).size===3).map(q=>{
+ const visible={id:q.id,title:q.title,question:q.q,code:q.src??'',options:[...q.opts].sort()};
+ const source=createHash('sha256').update(JSON.stringify([visible.id,visible.title,visible.question,visible.code,visible.options])).digest('hex');
+ return [q.id,{source,title:visible.title,question:visible.question,code:visible.code,options:visible.options}];
+}));
+function writeSealed(file){const nonce=randomBytes(12),enc=createCipheriv('aes-256-gcm',Buffer.from(key,'hex'),nonce),cipher=Buffer.concat([enc.update(gzipSync(Buffer.from(JSON.stringify(payload)))),enc.final()]);writeFileSync(file,Buffer.concat([nonce,enc.getAuthTag(),cipher]),{mode:0o600,flag:'wx'})}
+if(mode==='export-assessments'){process.stdout.write(JSON.stringify({schema:1,locale:'en',questions},null,2)+'\n');}
+else if(mode==='seal-assessments'){
+ if(resolve(sourcePath)===resolve(outputPath)||resolve(inputPath)===resolve(outputPath))throw Error('Refusing to overwrite source.');
+ const input=JSON.parse(readFileSync(inputPath,'utf8')),result={};
+ if(input.schema!==1||input.locale!=='en'||!input.questions||JSON.stringify(Object.keys(input.questions).sort())!==JSON.stringify(Object.keys(questions).sort()))throw Error('Incomplete question manifest.');
+ const valid=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n&&!/\p{Script=Arabic}/u.test(v);
+ for(const [id,q] of Object.entries(questions)){const r=input.questions[id];if(r?.source!==q.source||r.code!==q.code||!valid(r.title,160)||!valid(r.question,8000)||!Array.isArray(r.options)||r.options.length!==3||new Set(r.options).size!==3||!r.options.every(x=>valid(x,2000)))throw Error('Invalid question translation '+id);result[id]={source:r.source,title:r.title,question:r.question,options:r.options}}
+ course.translations={...(course.translations||{}),en:{...(course.translations?.en||{}),questions:result}};writeSealed(outputPath);console.log('ACADEMY_ASSESSMENT_TRANSLATION_SEALED questions='+Object.keys(result).length);
+}
+else if(mode==='export'){process.stdout.write(JSON.stringify(source,null,2)+'\n');}
 else{
  if(resolve(sourcePath)===resolve(outputPath)||resolve(inputPath)===resolve(outputPath))throw Error('Refusing to overwrite the source or translation.');
  const translated=JSON.parse(readFileSync(inputPath,'utf8'));
@@ -36,7 +53,7 @@ else{
   const row=translated.units[id];if(row?.source!==original.source||!check(row.text,original.text,160))throw Error('Unit mismatch: '+id);
   english.units[id]={source:row.source,text:row.text};
  }
- course.translations={...(course.translations||{}),en:english};
+ course.translations={...(course.translations||{}),en:{...(course.translations?.en||{}),...english}};
  const nonce=randomBytes(12),enc=createCipheriv('aes-256-gcm',Buffer.from(key,'hex'),nonce),cipher=Buffer.concat([enc.update(gzipSync(Buffer.from(JSON.stringify(payload)))),enc.final()]);
  writeFileSync(outputPath,Buffer.concat([nonce,enc.getAuthTag(),cipher]),{mode:0o600,flag:'wx'});
  console.log('ACADEMY_TRANSLATION_SEALED lessons='+Object.keys(english.lessons).length+' units='+Object.keys(english.units).length);

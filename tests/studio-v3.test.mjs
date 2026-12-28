@@ -25,6 +25,7 @@ test('role admission stays outside the visual layer; owner navigation is not exp
 test('locale return retains bounded same-origin resource identity and rejects redirects',()=>{
  assert.equal(safeLanguageReturn('/admin/v2/student?id=abc&lang=en'),'/admin/v2/student?id=abc');
  assert.equal(safeLanguageReturn('/learn?lesson=foo'),'/learn?lesson=foo');
+ assert.equal(safeLanguageReturn('/verify-certificate?token='+'a'.repeat(48)),'/verify-certificate?token='+'a'.repeat(48));assert.equal(safeLanguageReturn('/verify-certificate?token=invalid'),'/verify-certificate');
  for(const v of ['//example.org','https://example.org','/dashboard?redirect=evil','/api/admin','/learn?lesson=a&lesson=b','/lab#bad','/\\evil.org'])assert.equal(safeLanguageReturn(v),'/');
 });
 test('operations UI uses same-origin APIs and no legacy portal; owner writes retain explicit confirmation gates',()=>{

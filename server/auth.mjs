@@ -182,33 +182,33 @@ export async function recovery(db,req,issue=false){
  if(req.method==='GET'&&issue){
  const actor=await identity(db,req)
  const owner=JSON.parse((await db.query("SELECT data FROM records WHERE kind='owner' AND id='primary'")).rows[0]?.data||'{}').uid
- if(!actor||actor.userId!==owner)return reply('Forbidden',403)
+ if(!actor||actor.userId!==owner)return reply(t('Forbidden','ممنوع'),403)
  const html='<!doctype html><html lang="'+locale+'" dir="'+(locale==='en'?'ltr':'rtl')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+t('Student account recovery','استعادة حساب طالب')+'</title></head><body><main class="wrap portal"><section class="academyBanner"><h1>'+t('Student account recovery','استعادة حساب طالب')+'</h1><p>'+t('Verify the student’s identity before creating a recovery code. The code is valid for 15 minutes, single-use, and must be shared through a secure channel.','تحقق من هوية الطالب قبل إصدار الرمز. الرمز صالح لمدة 15 دقيقة ويستخدم مرة واحدة. سلّمه عبر قناة آمنة.')+'</p></section><section><form method="post"><label>'+t('Student email','البريد الإلكتروني للطالب')+'<input type="email" name="email" required maxlength="180"></label><button class="btn primary">'+t('Create recovery code','إصدار رمز الاستعادة')+'</button></form></section><a class="btn" href="/admin/v2/overview">'+t('Control center','مركز التحكم')+'</a></main></body></html>';
  return new Response(renderStudioDocument(html,'/admin/password-reset',{signedIn:true,ownerAccess:true,locale}),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
 
  }
  if(req.method==='GET'&&!issue)return new Response('<!doctype html><html lang="'+locale+'" dir="'+(locale==='en'?'ltr':'rtl')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+t('Password recovery','استعادة كلمة المرور')+'</title><link rel="stylesheet" href="/responsive.css"></head><body><main class="wrap portal"><h1>'+t('Password recovery','استعادة كلمة المرور')+'</h1><p>'+t('Request a temporary code from the Academy owner through a trusted channel.','اطلب رمزًا مؤقتًا من إدارة الأكاديمية عبر قناة موثوقة.')+'</p><form method="post"><label>'+t('Recovery code','الرمز')+'<input name="token" required maxlength="64"></label><label>'+t('New password','كلمة المرور الجديدة')+'<input type="password" name="password" required minlength="12" maxlength="160" autocomplete="new-password"></label><label>'+t('Confirm password','التأكيد')+'<input type="password" name="confirm" required minlength="12" maxlength="160" autocomplete="new-password"></label><button class="btn primary">'+t('Recover account','استعادة الحساب')+'</button></form><a href="/login">'+t('Sign in','تسجيل الدخول')+'</a></main></body></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
- if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply('Forbidden',403)
+ if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply(t('Forbidden','ممنوع'),403)
  const data=new URLSearchParams(await req.text())
  const owner=JSON.parse((await db.query("SELECT data FROM records WHERE kind='owner' AND id='primary'")).rows[0]?.data||'{}').uid
  if(issue){
  const actor=await identity(db,req)
- if(!actor||actor.userId!==owner)return reply('Forbidden',403)
+ if(!actor||actor.userId!==owner)return reply(t('Forbidden','ممنوع'),403)
  const email=(data.get('email')||'').trim().toLowerCase()
  const target=(await db.query('SELECT i.uid FROM identities i JOIN users u ON u.id=i.uid WHERE i.email=$1 AND u.blocked=0',[email])).rows[0]
- if(!target||target.uid===owner)return reply('Account unavailable',404)
+ if(!target||target.uid===owner)return reply(t('Account unavailable','الحساب غير متاح'),404)
  const token=randomBytes(32).toString('hex')
  await db.query("INSERT INTO records VALUES('password_reset',$1,$2) ON CONFLICT(kind,id) DO UPDATE SET data=EXCLUDED.data",[target.uid,JSON.stringify({digest:digest(token),expires:Math.floor(Date.now()/1000)+900})])
  return reply(token)
  }
  const token=data.get('token')||'',pw=data.get('password')||''
- if(!/^[a-f0-9]{64}$/.test(token)||pw.length<12||pw.length>160||pw!==data.get('confirm'))return reply('Invalid recovery fields',400)
- if(active>=2)return reply('Try later',429)
+ if(!/^[a-f0-9]{64}$/.test(token)||pw.length<12||pw.length>160||pw!==data.get('confirm'))return reply(t('Invalid recovery fields','حقول الاستعادة غير صالحة'),400)
+ if(active>=2)return reply(t('Try later','حاول لاحقًا'),429)
  active++
  try{
  const key=digest(token)
  const row=(await db.query("SELECT id FROM records WHERE kind='password_reset' AND data::jsonb->>'digest'=$1 AND (data::jsonb->>'expires')::bigint>extract(epoch from now())",[key])).rows[0]
- if(!row||row.id===owner)return reply('Invalid or expired recovery code',403)
+ if(!row||row.id===owner)return reply(t('Invalid or expired recovery code','رمز الاستعادة غير صالح أو منتهي الصلاحية'),403)
  const secret=await encode(pw)
  const ok=await transaction(db,async c=>{
  const consumed=await c.query("DELETE FROM records WHERE kind='password_reset' AND id=$1 AND data::jsonb->>'digest'=$2 AND (data::jsonb->>'expires')::bigint>extract(epoch from now()) RETURNING id",[row.id,key])
@@ -218,7 +218,7 @@ export async function recovery(db,req,issue=false){
  await c.query('DELETE FROM sessions WHERE uid=$1',[row.id])
  return true
  })
- return ok?redirect('/login',setCookie('',0)):reply('Invalid or expired recovery code',403)
+ return ok?redirect('/login',setCookie('',0)):reply(t('Invalid or expired recovery code','رمز الاستعادة غير صالح أو منتهي الصلاحية'),403)
  }finally{active--}
 }
 
@@ -227,7 +227,7 @@ export async function totpSettings(db,req){
  const user=await identity(db,req)
  const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Type':'text/plain; charset=utf-8'}
  const reply=(message,status=200)=>new Response(message,{status,headers})
- if(!user)return reply('Unauthorized',401)
+ if(!user)return reply(t('Unauthorized','يجب تسجيل الدخول'),401)
  const uid=user.userId
  const read=async()=> (await db.query("SELECT data FROM records WHERE kind='totp' AND id=$1",[uid])).rows[0]
  if(req.method==='GET'){
@@ -236,30 +236,32 @@ export async function totpSettings(db,req){
  return new Response(renderStudioDocument(html,'/security/totp',{signedIn:true,locale}),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
 
  }
- if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply('Forbidden',403)
+ if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply(t('Forbidden','ممنوع'),403)
  const data=new URLSearchParams(await req.text()),pw=data.get('password')||'',action=data.get('action'),code=data.get('code')||''
- if(!valid(user.email,pw)||!['begin','confirm','disable'].includes(action))return reply('Invalid fields',400)
+ if(!valid(user.email,pw)||!['begin','confirm','disable'].includes(action))return reply(t('Invalid fields','الحقول غير صالحة'),400)
  const key='totp:'+uid,now=Date.now()
  for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k)
  const count=attempts.get(key)||{n:0,until:now+600000}
- if(count.n>=8||active>=2||attempts.size>=2000)return reply('Try later',429)
+ if(count.n>=8||active>=2||attempts.size>=2000)return reply(t('Try later','حاول لاحقًا'),429)
  attempts.set(key,{n:count.n+1,until:count.until});active++
  try{
  const account=(await db.query('SELECT i.secret FROM identities i JOIN users u ON u.id=i.uid WHERE i.uid=$1 AND u.blocked=0',[uid])).rows[0]
- if(!account||!await verify(pw,account.secret))return reply('Invalid password',403)
+ if(!account||!await verify(pw,account.secret))return reply(t('Invalid password','كلمة المرور غير صحيحة'),403)
  const row=await read(),state=JSON.parse(row?.data||'{}')
  if(action==='begin'){
- if(state.enabled)return reply('Already enabled',409)
+ if(state.enabled)return reply(t('Already enabled','المصادقة مفعلة بالفعل'),409)
  const secret=newSecret(),next=JSON.stringify({secret:sealSecret(secret,uid),enabled:false,expires:Math.floor(now/1000)+600,last:-1})
  const result=await db.query("INSERT INTO records VALUES('totp',$1,$2) ON CONFLICT(kind,id) DO UPDATE SET data=EXCLUDED.data WHERE records.data=$3",[uid,next,row?.data||''])
- if(!result.rowCount)return reply('Retry',409)
+ if(!result.rowCount)return reply(t('Retry','أعد المحاولة'),409)
  const uri=enrollmentURI(secret,user.email)
  const {stdout}=await promisify(execFile)('/usr/bin/qrencode',['-t','PNG','-o','-','-l','M','-s','5','-m','4','--',uri],{encoding:'buffer',timeout:3000,maxBuffer:262144})
- return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>إعداد المصادقة الثنائية</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/responsive.css"><main class="wrap portal"><h1>إعداد تطبيق Authenticator</h1><p>امسح الرمز داخل التطبيق ولا تشاركه مع أي شخص.</p><img width="240" height="240" alt="رمز إعداد المصادقة الثنائية" src="data:image/png;base64,'+stdout.toString('base64')+'"><p>أو أدخل المفتاح يدويًا:</p><code dir="ltr">'+new URL(uri).searchParams.get('secret')+'</code><form method="post" action="/security/totp"><label>كلمة المرور<input type="password" name="password" required maxlength="160"></label><label>رمز التطبيق<input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6"></label><button name="action" value="confirm">تأكيد التفعيل</button></form></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+ const html='<!doctype html><html lang="'+locale+'" dir="'+(locale==='en'?'ltr':'rtl')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+t('Set up two-factor authentication','إعداد المصادقة الثنائية')+'</title></head><body><main class="wrap portal"><section class="product-panel"><h1>'+t('Connect an authenticator app','إعداد تطبيق المصادقة')+'</h1><p>'+t('Scan the code in your authenticator app. Never share this setup key.','امسح الرمز داخل تطبيق المصادقة. لا تشارك مفتاح الإعداد مع أي شخص.')+'</p><img width="240" height="240" alt="'+t('Authenticator setup QR code','رمز إعداد المصادقة الثنائية')+'" src="data:image/png;base64,'+stdout.toString('base64')+'"><p>'+t('Or enter this key manually:','أو أدخل المفتاح يدويًا:')+'</p><code dir="ltr">'+new URL(uri).searchParams.get('secret')+'</code><form method="post" action="/security/totp"><label>'+t('Password','كلمة المرور')+'<input type="password" name="password" required maxlength="160" autocomplete="current-password"></label><label>'+t('Authenticator code','رمز تطبيق المصادقة')+'<input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="6"></label><button name="action" value="confirm">'+t('Confirm activation','تأكيد التفعيل')+'</button></form></section></main></body></html>';
+ return new Response(renderStudioDocument(html,'/security/totp',{signedIn:true,locale})??html,{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+
  }
- if(!row||!state.secret|| (action==='confirm'&&(state.enabled||state.expires<=Math.floor(now/1000))) || (action==='disable'&&!state.enabled))return reply('Invalid enrollment state',409)
+ if(!row||!state.secret|| (action==='confirm'&&(state.enabled||state.expires<=Math.floor(now/1000))) || (action==='disable'&&!state.enabled))return reply(t('Invalid enrollment state','حالة الإعداد غير صالحة'),409)
  const step=verifyCode(openSecret(state.secret,uid),code,state.last)
- if(step===null)return reply('Invalid code',403)
+ if(step===null)return reply(t('Invalid code','الرمز غير صحيح'),403)
  const backupCodes=action==='confirm'?Array.from({length:8},()=>randomBytes(16).toString('hex')):[]
  const ok=await transaction(db,async c=>{
  const result=action==='disable'?await c.query("DELETE FROM records WHERE kind='totp' AND id=$1 AND data=$2",[uid,row.data]):await c.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({secret:state.secret,enabled:true,last:step,backups:backupCodes.map(digest)}),uid,row.data])
@@ -267,7 +269,7 @@ export async function totpSettings(db,req){
  await c.query('DELETE FROM sessions WHERE uid=$1 AND digest<>$2',[uid,getToken(req)])
  return true
  })
- if(ok&&action==='confirm')return reply('Save these eight single-use recovery codes securely. They will not be displayed again.\n'+backupCodes.join('\n'))
- return ok?new Response(null,{status:303,headers:{Location:'/security/totp','Cache-Control':'no-store'}}):reply('Retry',409)
+ if(ok&&action==='confirm')return reply(t('Save these eight single-use recovery codes securely. They will not be displayed again.','احفظ رموز الاستعادة الثمانية هذه في مكان آمن. كل رمز صالح لاستخدام واحد ولن يعرض مرة أخرى.')+'\n'+backupCodes.join('\n'))
+ return ok?new Response(null,{status:303,headers:{Location:'/security/totp','Cache-Control':'no-store'}}):reply(t('Retry','أعد المحاولة'),409)
  }finally{active--}
 }

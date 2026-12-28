@@ -1,3 +1,4 @@
+import {englishQuestion} from '../v2/assessment-localization.mjs';
 import {readTelemetrySummary} from './ide-telemetry.mjs';
 import {datedWindow} from './learner-insights.mjs';
 import {englishTranslation,learnerTextFields,lessonLanguage} from '../v2/lesson-localization.mjs';
@@ -21,7 +22,9 @@ export function curriculumLocalization(course,page=1){
   const translated=!!translation&&learnerTextFields.every(k=>!translation[k]?.trim()||lessonLanguage(translation[k])==='en');
   return {id:l.id,title:String(l.title||l.id).slice(0,160),translated:originalEnglish||translated};
  });
- return {total:valid.length,english:valid.filter(x=>x.translated).length,rows:valid.slice((page-1)*50,page*50),page,pages:Math.max(1,Math.ceil(valid.length/50))};
+ const questions=lessons.filter(q=>typeof q.q==='string'&&q.q.trim()&&Array.isArray(q.opts)&&q.opts.length===3&&new Set(q.opts).size===3&&q.opts.every(x=>typeof x==='string')&&q.opts.includes(q.answer)).map(q=>({id:q.id,title:q.title,question:q.q,code:q.src??'',options:[...q.opts].sort()}));
+ const questionEnglish=questions.filter(q=>englishQuestion(q,course.translations?.en?.questions?.[q.id])||[q.title,q.question,...q.options].every(v=>lessonLanguage(v)==='en')).length;
+ return {total:valid.length,english:valid.filter(x=>x.translated).length,questionTotal:questions.length,questionEnglish,rows:valid.slice((page-1)*50,page*50),page,pages:Math.max(1,Math.ceil(valid.length/50))};
 }
 export async function readAdminProduct(db,actor,{section,day,now,course,page=1}){
  if(!adminSections.includes(section)||!Number.isSafeInteger(now)||now<0)throw new DraftPolicyError('INVALID_ADMIN_VIEW',400);

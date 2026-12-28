@@ -334,6 +334,7 @@ const verification='verify-certificate?token='+issued.token
 const publicCertificate=await call(verification)
 assert.match(publicCertificate,/شهادة إتمام صالحة/)
 assert(!publicCertificate.includes('t@example.org'))
+const publicCertificateEnglish=await call(verification+'&lang=en');assert.match(publicCertificateEnglish,/Valid completion certificate/);assert(!publicCertificateEnglish.includes('t@example.org'))
 await call('certificates/print','other',null,404)
 assert.match(await call('certificates/print','t'),new RegExp(issued.token))
 await call('admin/certificates','t',null,403)
