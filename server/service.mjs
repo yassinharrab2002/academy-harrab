@@ -1,5 +1,6 @@
 import {localeOf} from './i18n.mjs'
-import {readAccessFoundation,renderAccessFoundationBody} from './v2/admin-access.mjs'
+import {readAccessFoundation,renderAccessFoundationBody,draftEditorScript} from './v2/admin-access.mjs'
+import {curriculumTrackChoices,saveDraftPolicy,DraftPolicyError} from './v2/draft-policy.mjs'
 import {harrabBrandSvg,academyBrand,workspaceMenu,renderHomeBody,renderPublicBody,decorateAcademyDocument,academyRedesignCSS} from './academy-design.mjs'
 import {ecosystemBar,ecosystemFooter,academyPathways,academyTechnology,academyPlatformCards,localPractice,practiceScript,academyEcosystemCSS} from './ecosystem-ui.mjs'
 import {randomBytes} from 'node:crypto'
@@ -159,6 +160,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='manifest.webmanifest')return send("{\"id\":\"/\",\"name\":\"Academy Harrab\",\"short_name\":\"Harrab Academy\",\"lang\":\"ar\",\"dir\":\"rtl\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0b1220\",\"theme_color\":\"#0b1220\",\"icons\":[{\"src\":\"/academy-icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"}]}",'application/manifest+json')
  if(path==='academy-icon.svg')return send(harrabBrandSvg,'image/svg+xml')
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
+ if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-sw.js')return send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate'||e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>new Response('<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Academy Harrab</title><h1>لا يوجد اتصال بالإنترنت</h1><p>أعد الاتصال لمتابعة التعلم بأمان.</p><a href=\"/\">إعادة المحاولة</a></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})))});",'text/javascript')
  if(path==='pwa.js')return send("if('serviceWorker' in navigator&&window.isSecureContext)window.addEventListener('load',()=>navigator.serviceWorker.register('/academy-sw.js').catch(()=>{}));",'text/javascript')
  if(path==='study-goal.js')return send("document.getElementById('studyGoal')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,b=form.querySelector('button'),status=document.getElementById('goalStatus');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/activity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'goal',item:'weekly',value:document.getElementById('goalMinutes').value})});if(!r.ok)throw Error();location.reload()}catch{status.textContent='تعذر حفظ الهدف';b.disabled=false}})",'text/javascript')
@@ -212,13 +214,25 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
  }
+ if(path==='api/admin/v2/access/draft'){
+ if(!admin)fail('للإدارة فقط',403)
+ if(!post)fail('طريقة غير مقبولة',405)
+ try{
+ const tracks=curriculumTrackChoices(C.tracks||[],await list('track'))
+ return json({success:true,data:await saveDraftPolicy(db,id,body,tracks)})
+ }catch(e){
+ if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status)
+ throw e
+ }
+ }
  if(path==='admin/v2/access'||path==='api/admin/v2/access'){
  if(!admin)fail('للإدارة فقط',403)
  if(post)fail('الواجهة للقراءة فقط حاليًا',405)
- const state=await readAccessFoundation(db,plans)
+ const tracks=curriculumTrackChoices(C.tracks||[],await list('track'))
+ const state=await readAccessFoundation(db,plans,tracks)
  if(path==='api/admin/v2/access')return json(state)
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
- return send(head+'<title>Academy 2.0 | Harrab Cloud Academy</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderAccessFoundationBody(state,locale)+'</main></body></html>')
+ return send(head+'<title>Academy 2.0 | Harrab Cloud Academy</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderAccessFoundationBody(state,locale)+'</main><script src="/academy-v2-drafts.js" defer></script></body></html>')
  }
  if(path==='admin'&&!admin)fail('للإدارة فقط',403)
  if(path==='account'||path==='admin')return send((locale==='en'?pageEnglish:page)(path==='admin'))

@@ -18,13 +18,16 @@ export async function transaction(pool,fn){
  catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}
  finally{client.release()}
 }
-export function adapter(pool){
+function queryAdapter(queryable){
  return {prepare(sql){
  let i=0,args=[]
  const query=sql.replaceAll('?',()=>'$'+(++i))
- const run=()=>pool.query(query,args)
+ const run=()=>queryable.query(query,args)
  return {bind(...values){args=values;return this},run,async first(){return (await run()).rows[0]},async all(){return {results:(await run()).rows}}}
  }}
+}
+export function adapter(pool){
+ return {...queryAdapter(pool),withTransaction(fn){return transaction(pool,client=>fn(queryAdapter(client)))}}
 }
 export async function provision(url,bootstrap){
  const target=new URL(url),name=decodeURIComponent(target.pathname.slice(1)),role=decodeURIComponent(target.username)

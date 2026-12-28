@@ -49,6 +49,15 @@ await assert.rejects(pool.query("INSERT INTO v2_feature_rules VALUES('free','adm
 await assert.rejects(pool.query("INSERT INTO v2_entitlement_profiles(profile_key,plan_id,daily_minutes) VALUES('plan:missing','missing',15)"),e=>e.code==='23503')
 assert.equal((await pool.query("SELECT enabled FROM v2_access_config WHERE singleton")).rows[0].enabled,false)
 console.log('ACADEMY_V2_FOUNDATION_DB_DEFAULT_OFF_OK')
+const v2draft={profile:{key:'free',revision:0,published:false,allTracks:false,tracks:['track-0'],features:Object.fromEntries(v2foundation.features.map(f=>[f.key,f.key==='lesson_read'])),limits:{dailyMinutes:30,monthlyMinutes:600,examAttempts:3}},reason:'Test draft only'}
+await call('api/admin/v2/access/draft','s',v2draft,403)
+const savedV2=await call('api/admin/v2/access/draft','o',v2draft)
+assert.deepEqual(savedV2.data,{key:'free',revision:1,published:false,activated:false})
+await call('api/admin/v2/access/draft','o',v2draft,409)
+assert.equal((await pool.query("SELECT count(*) n FROM v2_policy_audit")).rows[0].n,1)
+assert.equal((await pool.query("SELECT count(*) n FROM v2_feature_rules WHERE profile_key='free' AND enabled")).rows[0].n,1)
+assert.equal((await pool.query('SELECT enabled FROM v2_access_config WHERE singleton')).rows[0].enabled,false)
+console.log('ACADEMY_V2_DRAFT_OWNER_AUDIT_OK')
 // Regression coverage for the redesigned portal and reference center.
 for(const p of ['study','exams','roadmap','portfolio','library','reference?id=0','certificates','admin/analytics'])await call(p,'',null,302)
 for(const p of ['study','exams','roadmap','portfolio','library','certificates'])assert.match(await call(p,'s'),/Academy Harrab/)
