@@ -101,3 +101,39 @@ export async function saveCurriculumDraft(db,actorUid,input,knownLessons){
   return {id,kind:result.kind,revision:next,archived:result.archived,published:false,activated:false};
  });
 }
+
+// Complete sibling-set reorder: a single revision-checked draft transaction.
+// Existing release snapshots and source content are never modified.
+export function normalizeSiblingOrder(input){
+ if(!exact(input,['parentId','items','reason'])||input.parentId!==null&&(typeof input.parentId!=='string'||!nodeId.test(input.parentId))||typeof input.reason!=='string'||input.reason.trim().length<3||input.reason.trim().length>240||!Array.isArray(input.items)||input.items.length<2||input.items.length>100)reject('INVALID_SIBLING_ORDER');
+ const ids=new Set();
+ for(const item of input.items){if(!exact(item,['id','revision'])||typeof item.id!=='string'||!nodeId.test(item.id)||ids.has(item.id)||!Number.isSafeInteger(item.revision)||item.revision<1||item.revision>=Number.MAX_SAFE_INTEGER)reject('INVALID_SIBLING_ORDER');ids.add(item.id)}
+ return {parentId:input.parentId,items:input.items,reason:input.reason.trim()};
+}
+export async function reorderCurriculumDraft(db,actorUid,input){
+ if(typeof actorUid!=='string'||!actorUid)reject('OWNER_REQUIRED',403);
+ const d=normalizeSiblingOrder(input);
+ if(typeof db.withTransaction!=='function')reject('ATOMIC_STORAGE_UNAVAILABLE',503);
+ return db.withTransaction(async tx=>{
+  const cfg=await tx.prepare('SELECT enabled FROM v2_access_config WHERE singleton FOR UPDATE').first();
+  if(!cfg||typeof cfg.enabled!=='boolean'||cfg.enabled===true&&!await tx.prepare('SELECT release_id FROM v2_active_runtime WHERE singleton').first())reject('DRAFT_WRITES_DISABLED',409);
+  const owner=await tx.prepare("SELECT data FROM records WHERE kind='owner' AND id='primary' FOR SHARE").first();
+  if(JSON.parse(owner?.data||'{}').uid!==actorUid)reject('OWNER_REQUIRED',403);
+  const actor=await tx.prepare('SELECT id,blocked FROM users WHERE id=? FOR SHARE').bind(actorUid).first();
+  if(!actor||actor.blocked!==0)reject('OWNER_REQUIRED',403);
+  if(d.parentId!==null){const parent=await tx.prepare('SELECT kind,archived FROM v2_curriculum_nodes WHERE id=? FOR SHARE').bind(d.parentId).first();if(!parent||parent.archived!==false||parent.kind==='lesson')reject('PARENT_UNAVAILABLE',409)}
+  const {results}=await tx.prepare('SELECT * FROM v2_curriculum_nodes WHERE parent_id IS NOT DISTINCT FROM ?::text AND archived=false ORDER BY position,id LIMIT 101 FOR UPDATE').bind(d.parentId).all();
+  if(results.length!==d.items.length||results.length>100)reject('SIBLING_SET_CHANGED',409);
+  const byId=new Map(results.map(r=>[r.id,r]));
+  for(const item of d.items){const r=byId.get(item.id);if(!r||Number(r.revision)!==item.revision)reject('STALE_REVISION',409)}
+  let changed=0;
+  for(const [i,item] of d.items.entries()){
+   const old=byId.get(item.id);if(old.position===i*10)continue;
+   const next=item.revision+1,r=await tx.prepare('UPDATE v2_curriculum_nodes SET position=?,revision=?,actor=?,updated_at=clock_timestamp() WHERE id=? AND revision=? AND archived=false RETURNING *').bind(i*10,next,actorUid,item.id,item.revision).first();
+   if(Number(r?.revision)!==next)reject('STALE_REVISION',409);
+   await tx.prepare('INSERT INTO v2_curriculum_versions(node_id,revision,snapshot,actor) VALUES(?,?,?::jsonb,?)').bind(item.id,next,JSON.stringify(snapshot(r)),actorUid).run();
+   await tx.prepare('INSERT INTO v2_policy_audit(actor,action,target,prior_revision,next_revision,reason) VALUES(?,?,?,?,?,?)').bind(actorUid,'curriculum_update',item.id,item.revision,next,d.reason).run();changed++;
+  }
+  return {changed,published:false,activated:false};
+ });
+}

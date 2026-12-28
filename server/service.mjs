@@ -1,3 +1,4 @@
+import {readCurriculumBuilder,renderCurriculumBuilder,curriculumBuilderScript,curriculumBuilderCSS} from './product/curriculum-builder.mjs';
 import {adminSections,readAdminProduct} from './product/admin-intelligence.mjs';
 import {renderAdminProduct,adminProductCSS,adminTitles} from './product/admin-intelligence-ui.mjs';
 import {ownChallengeStatus,recordChallengePractice,renderDailyChallenge,challengeCSS,challengeScript} from './product/challenges.mjs';
@@ -45,7 +46,7 @@ import {renderCommercialPlans,commercialEditorScript} from './v2/commercial-ui.m
 import {saveEnrollmentReview} from './v2/enrollment-review.mjs'
 import {readOwnerOverview,readStudentDirectory,readStudentReview} from './v2/owner-directory.mjs'
 import {renderOwnerOverview,renderStudentDirectory,renderStudentReview,enrollmentReviewScript} from './v2/owner-ui.mjs'
-import {currentLessonInventory,saveCurriculumDraft} from './v2/curriculum-draft.mjs'
+import {currentLessonInventory,saveCurriculumDraft,reorderCurriculumDraft} from './v2/curriculum-draft.mjs'
 import {readCurriculumOverview,readCurriculumNode} from './v2/curriculum-read.mjs'
 import {renderCurriculumOverview,renderCurriculumNode,curriculumEditorScript} from './v2/curriculum-ui.mjs'
 import {harrabBrandSvg,academyBrand,workspaceMenu,renderHomeBody,renderPublicBody,decorateAcademyDocument,academyRedesignCSS} from './academy-design.mjs'
@@ -209,6 +210,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-icon.svg')return send(harrabBrandSvg,'image/svg+xml')
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
+ if(path==='academy-curriculum-builder.js')return send(curriculumBuilderScript,'text/javascript')
+ if(path==='academy-curriculum-builder.css')return send(curriculumBuilderCSS,'text/css')
  if(path==='academy-product-admin.css')return send(adminProductCSS,'text/css')
  if(path==='academy-product-dashboard.css')return send(productDashboardCSS,'text/css')
  if(path==='academy-career.css')return send(careerCSS,'text/css')
@@ -457,6 +460,18 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
   return send(head+'<title>Academy 2.0 | Curriculum studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumOverview({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);if(e?.code==='23505')return send(JSON.stringify({success:false,error:'DUPLICATE_SOURCE_LESSON'}),'application/json',409);throw e}
+ }
+ if(path==='api/admin/product/curriculum-order'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(!post||url.search)fail('INVALID_QUERY',400);
+  try{return json({success:true,data:await reorderCurriculumDraft(db,id,body)})}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='admin/product/curriculum-builder'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(post||[...url.searchParams.keys()].some(k=>!['parent','lang'].includes(k)||url.searchParams.getAll(k).length!==1))fail('INVALID_QUERY',400);
+  try{const m=await readCurriculumBuilder(db,id,url.searchParams.get('parent'));const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+   return send(head+'<title>Academy | Curriculum builder</title><link rel="stylesheet" href="/academy-product-dashboard.css"><link rel="stylesheet" href="/academy-curriculum-builder.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumBuilder(m,locale)+'</main><script defer src="/academy-curriculum-builder.js"></script></body></html>');
+  }catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
  }
  if(path.startsWith('admin/product/')){
   const section=path.slice('admin/product/'.length);

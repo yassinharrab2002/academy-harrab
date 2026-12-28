@@ -1,3 +1,4 @@
+import {saveCurriculumDraft,reorderCurriculumDraft} from '../server/v2/curriculum-draft.mjs';
 import {readAdminProduct,adminSections} from '../server/product/admin-intelligence.mjs';
 import {recordChallengePractice,dailyChallenge,ownChallengeStatus} from '../server/product/challenges.mjs';
 import assert from 'node:assert/strict';import {openDatabase,adapter} from '../server/database.mjs';import {serve} from '../server/service.mjs';import {ownIDEWorkspace,saveIDEWorkspace} from '../server/product/ide-storage.mjs';
@@ -44,6 +45,12 @@ try{
  }
  const overview=await readAdminProduct(db,owner,{section:'overview',day,now,course:{parts:[]}});assert.equal(overview.students,2);assert.equal(overview.learners,1);
  const labs=await readAdminProduct(db,owner,{section:'lab',day,now,course:{parts:[]}});assert.equal(labs.workspaces,1);assert.equal(labs.versions,5);assert.equal(labs.projects,2);assert.equal(labs.project_versions,2);assert.doesNotMatch(JSON.stringify(labs),/VERSION3/);
+ const create=(title,position)=>saveCurriculumDraft(db,owner,{action:'create',reason:'isolated builder test',kind:'course',parentId:null,sourceLessonId:null,position,titleAr:title,titleEn:title,summaryAr:'',summaryEn:'',bodyAr:'',bodyEn:'',exampleCode:'',exerciseAr:'',exerciseEn:''},new Set());
+ const first=await create('one',0),second=await create('two',10),order={parentId:null,items:[{id:second.id,revision:1},{id:first.id,revision:1}],reason:'isolated reorder'};
+ const screen=await request('/admin/product/curriculum-builder',ownerIdentity);assert.equal(screen.status,200);assert.match(await screen.text(),/data-curriculum-builder/);
+ assert.equal((await request('/api/admin/product/curriculum-order',{userId:b,email:b+'@example.invalid'},'POST',order)).status,403);
+ const result=await request('/api/admin/product/curriculum-order',ownerIdentity,'POST',order);assert.equal(result.status,200);assert.deepEqual((await result.json()).data,{changed:2,published:false,activated:false});
+ await assert.rejects(reorderCurriculumDraft(db,owner,order),/STALE_REVISION/);
  await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[owner]);assert.equal((await request('/admin/product/overview',ownerIdentity)).status,403);
  console.log('ACADEMY_PRODUCT_OWNER_REAL_POSTGRES_ROUTES_AGGREGATES_OK');
  console.log('ACADEMY_IDE_REAL_POSTGRES_ISOLATION_HISTORY_LEASE_OK');
