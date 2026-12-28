@@ -71,7 +71,7 @@ export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inve
  const report={ready:blockers.size===0,blockers:[...blockers].sort(),counts,legacyLessons:visible.size,unmappedLegacyLessons:missing,requiredProfiles:expected.size,configuredProfiles:policies.length};
  return {report,snapshot,digest:report.ready?snapshotDigest(snapshot):null};
 }
-async function collect(tx,course){
+export async function collect(tx,course){
  const parts=Array.isArray(course)?course:course.parts,projects=Array.isArray(course)?{}:course.projects??{};
  const rows=async sql=>(await tx.prepare(sql).all()).results;
  const bounded=async(sql,max)=>{const r=await rows(sql+' LIMIT '+(max+1));if(r.length>max)fail('RELEASE_INVENTORY_LIMIT');return r};
@@ -103,7 +103,7 @@ export async function reviewRelease(db,actor,parts,input=null){
  if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);
  return db.withTransaction(async tx=>{
   const config=await tx.prepare('SELECT enabled FROM v2_access_config WHERE singleton FOR UPDATE').first();
-  if(!config||config.enabled!==false)fail('DRAFT_WRITES_DISABLED');
+  if(!config||typeof config.enabled!=='boolean'||config.enabled===true&&!await tx.prepare('SELECT release_id FROM v2_active_runtime WHERE singleton').first())fail('DRAFT_WRITES_DISABLED');
   const owner=await tx.prepare("SELECT data FROM records WHERE kind='owner' AND id='primary' FOR SHARE").first();
   let uid;try{uid=JSON.parse(owner?.data).uid}catch{fail('OWNER_REQUIRED',403)}
   const user=await tx.prepare('SELECT id,blocked FROM users WHERE id=? FOR SHARE').bind(actor).first();

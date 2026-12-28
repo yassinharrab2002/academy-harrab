@@ -71,5 +71,9 @@ export async function readOwnerOverview(db,ownerUid,day,now){
  (SELECT count(*)::int FROM v2_enrollment_reviews WHERE state='draft') enrollment_drafts,
  (SELECT enabled FROM v2_access_config WHERE singleton) enabled`).first();
  if(!completeRecord(metrics)||!completeRecord(v2)||typeof v2.enabled!=='boolean')deny('OVERVIEW_UNAVAILABLE',503);
+ if(v2.enabled){
+  const actual=await db.prepare("SELECT count(*) FILTER(WHERE a.mode='native' AND a.expires_at>? AND u.blocked=0)::int paid,(SELECT count(*)::int FROM v2_subscription_requests q JOIN users su ON su.id=q.uid WHERE q.state='pending' AND su.blocked=0) pending FROM v2_student_assignments a JOIN users u ON u.id=a.uid").bind(now).first();
+  metrics.active_paid+=Number(actual.paid);metrics.pending_requests=Number(actual.pending);
+ }
  return {metrics,v2,day};
 }

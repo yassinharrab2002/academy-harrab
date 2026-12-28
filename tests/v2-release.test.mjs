@@ -41,6 +41,7 @@ function fixture({failAudit=false,enabled=false}={}){
  const db={get saved(){return saved},get audit(){return audit},async withTransaction(fn){
   let pending=saved,logs=[...audit];
   const tx={prepare(sql){let args=[];return {bind(...x){args=x;return this},async first(){
+   if(sql.startsWith('SELECT release_id FROM v2_active_runtime'))return null;
    if(sql.startsWith('SELECT enabled'))return {enabled};
    if(sql.includes("kind='owner'"))return {data:'{"uid":"owner"}'};
    if(sql.startsWith('SELECT id,blocked'))return {blocked:0,id:args[0]};

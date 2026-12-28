@@ -46,7 +46,7 @@ try{
  await call('api/v2/drafts?id=p1',undefined,403);await call('api/drafts?id=p0',undefined,503);
  await pg.query("INSERT INTO v2_user_restrictions(uid,feature_key,created_by,reason) VALUES('s','drafts','owner','Fixture restriction')");
  await call('api/v2/drafts?id=p0',{code:'print(9)',expectedRevision:saved.revision},403);
- const changed={desc:'Changed',starter:'pass'};await pg.query("INSERT INTO records VALUES('project','0',$1)",[JSON.stringify(changed)]);
+ const changed={desc:'Changed',starter:'pass'};await assert.rejects(pg.query("INSERT INTO records VALUES('project','0',$1)",[JSON.stringify(changed)]),e=>e.code==='55000');await pg.exec('ALTER TABLE records DISABLE TRIGGER v2_frozen_records');await pg.query("INSERT INTO records VALUES('project','0',$1)",[JSON.stringify(changed)]);await pg.exec('ALTER TABLE records ENABLE TRIGGER v2_frozen_records');
  await call('api/v2/project?id=0',undefined,409);
  assert.equal((await pg.query("SELECT count(*)::int n FROM attempts WHERE uid='s'")).rows[0].n,1);
  console.log('ACTIVE_TOOLS_SQL_HTTP_EXAM_PROJECT_DRAFT_SCOPE_OK');

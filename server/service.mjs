@@ -1,3 +1,7 @@
+import {renderSupport,supportScript} from './v2/support-ui.mjs'
+import {activationReview} from './v2/activation.mjs'
+import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
+import {renderActivation,renderSubscription,renderOwnerSubscriptions,renderStudentControls,releaseControlScript} from './v2/release-control-ui.mjs'
 import {ownNotes,saveStudyGoal,referenceAccess,scopedReferenceMark,studyToolsAccess,certificateState,issueActiveCertificate} from './v2/study-tools.mjs'
 import {renderStudyHub,renderReferenceLibrary,renderCertificatePage,renderLearningAchievements,studyHubScript} from './v2/study-tools-ui.mjs'
 import {activeLabPolicy} from './v2/active-tools.mjs'
@@ -191,6 +195,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='manifest.webmanifest')return send("{\"id\":\"/\",\"name\":\"Academy Harrab\",\"short_name\":\"Harrab Academy\",\"lang\":\"ar\",\"dir\":\"rtl\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0b1220\",\"theme_color\":\"#0b1220\",\"icons\":[{\"src\":\"/academy-icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"}]}",'application/manifest+json')
  if(path==='academy-icon.svg')return send(harrabBrandSvg,'image/svg+xml')
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
+ if(path==='academy-v2-support.js')return send(supportScript,'text/javascript')
+ if(path==='academy-v2-release-control.js')return send(releaseControlScript,'text/javascript')
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
@@ -253,9 +259,10 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','lab','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','lab','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
+ if(!admin&&(path==='admin'||path.startsWith('admin/')||path==='api/admin'||path.startsWith('api/admin/')))fail('للإدارة فقط',403)
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
  if(!user){
  if((await readRuntimeConfig(db)).enabled)fail('ACCOUNT_UNAVAILABLE',403);
@@ -267,12 +274,13 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  // This candidate has no activation writer. Fail closed if an operator enables V2 before all learning routes are integrated.
  let runtime=null
  if(!admin){
-  try{runtime=await readRuntimeConfig(db);if(learningRuntimeHeld(runtime,path,admin))fail('Academy 2.0 runtime integration pending',503)}
+  try{runtime=await readRuntimeConfig(db);if(runtime.enabled)locale=localeOf(req,runtime.engine.settings.default_locale);if(learningRuntimeHeld(runtime,path,admin))fail('Academy 2.0 runtime integration pending',503)}
   catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
 
  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Africa/Casablanca'}).format(now*1000)
- const plan=plans.find(p=>p.id===user.plan&&p.active&&user.expires>now)
+ let plan=plans.find(p=>p.id===user.plan&&p.active&&user.expires>now)
+ if(runtime?.enabled&&path==='settings'){const membership=await subscriptionState(db,id,now);if(membership.mode==='native')plan=runtime.engine.nativePlans.get(membership.profile.slice(5));else if(membership.profile==='free')plan=null}
  const limit=((plan?.minutes??cfg.minutes)+user.bonus)*60
  const used=()=>q('SELECT * FROM usage WHERE uid=? AND day=?',id,day).first()
  let body={}
@@ -281,6 +289,37 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ const controlPage=(title,html)=>send((locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top)+'<title>'+esc(title)+' | Academy Harrab</title></head><body>'+nav(true)+'<main class="wrap portal">'+html+'</main><script src="/academy-v2-release-control.js" defer></script>'+ecosystemFooter(locale)+'</body></html>');
+ if(path==='api/admin/v2/student-controls'){
+  if(!admin||user.blocked)fail('للإدارة فقط',403);
+  if(url.searchParams.getAll('uid').length!==1||[...url.searchParams.keys()].some(k=>k!=='uid'))fail('طلب غير صالح',400);
+  try{const v=await ownerStudentControls(db,id,url.searchParams.get('uid'),post?body:null,now);return post?json({success:true,data:v}):json(v)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ if(['admin/v2/activation','api/admin/v2/activation','admin/v2/subscriptions','api/admin/v2/subscriptions'].includes(path)){
+  if(!admin||user.blocked)fail('للإدارة فقط',403);
+  if(post&&!path.startsWith('api/'))fail('طريقة غير مقبولة',405);
+  try{
+   if(path.endsWith('/activation')){
+    if([...url.searchParams.keys()].some(k=>!['release','lang'].includes(k))||url.searchParams.getAll('release').length>1)fail('طلب غير صالح',400);
+    const v=await activationReview(db,id,C,url.searchParams.get('release'),post?body:null,now);
+    return post?json({success:true,data:v}):path.startsWith('api/')?json(v):controlPage('Release activation',renderActivation(v,locale));
+   }
+   const v=post?await decideSubscription(db,id,body,now):await ownerSubscriptions(db,id);
+   return post?json({success:true,data:v}):path.startsWith('api/')?json(v):controlPage('Subscriptions',renderOwnerSubscriptions(v,locale));
+  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ if(!admin&&runtime?.enabled&&(path==='account'||path==='api/v2/subscription')){
+  try{
+   if(post&&path==='account')fail('طريقة غير مقبولة',405);
+   const v=post?await requestSubscription(db,id,body,now):await subscriptionState(db,id,now);
+   return post?json({success:true,data:v}):path.startsWith('api/')?json(v):controlPage('My membership',renderSubscription(v,locale));
+  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ if(path==='api/v2/subscription')fail('SUBSCRIPTION_RUNTIME_UNAVAILABLE',503);
+ if(!admin&&runtime?.enabled&&path==='api/request')fail('USE_V2_SUBSCRIPTION',409);
+ if(admin&&post&&['api/admin/decision','api/admin/settings','api/admin/track','api/admin/unit','api/admin/plan','api/admin/user','api/admin/lesson','api/admin/project','api/admin/grades'].includes(path)){
+  if((await readRuntimeConfig(db)).enabled)fail('LEGACY_ADMIN_WRITES_DISABLED',409);
  }
  if(['admin/v2/access-preview','api/admin/v2/access-preview'].includes(path)){
  if(!admin||user.blocked)fail('للإدارة فقط',403)
@@ -332,7 +371,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   const state=await readPlatformSettings(db,cfg)
   if(path.startsWith('api/'))return json(state)
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
-  return send(head+'<title>Academy 2.0 | Platform settings</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderPlatformSettings(state,locale)+'</main><script src="/academy-v2-platform-settings.js" defer></script></body></html>')
+  return send(head+'<title>Academy 2.0 | Platform settings</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderPlatformSettings({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-platform-settings.js" defer></script></body></html>')
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(['admin/v2/curriculum','admin/v2/curriculum/node','api/admin/v2/curriculum','api/admin/v2/curriculum/node'].includes(path)){
@@ -344,7 +383,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
    const state=await readCurriculumNode(db,key)
    if(path.startsWith('api/'))return json(state)
    const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
-   return send(head+'<title>Academy 2.0 | Curriculum draft</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumNode(state,locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
+   return send(head+'<title>Academy 2.0 | Curriculum draft</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumNode({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
   }
   if(post&&path!=='api/admin/v2/curriculum')fail('طريقة غير مقبولة',405)
   const edits=await rows("SELECT id,data::jsonb->>'title' title,(data::jsonb->>'unit')::int unit,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson' ORDER BY id LIMIT 5001")
@@ -353,7 +392,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   const state=await readCurriculumOverview(db,inventory,url.searchParams)
   if(path.startsWith('api/'))return json(state)
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
-  return send(head+'<title>Academy 2.0 | Curriculum studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumOverview(state,locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
+  return send(head+'<title>Academy 2.0 | Curriculum studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumOverview({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);if(e?.code==='23505')return send(JSON.stringify({success:false,error:'DUPLICATE_SOURCE_LESSON'}),'application/json',409);throw e}
  }
  if(['admin/v2/overview','api/admin/v2/overview','admin/v2/students','api/admin/v2/students','admin/v2/student','api/admin/v2/student','api/admin/v2/enrollment-review'].includes(path)){
@@ -372,11 +411,13 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
    snapshot=await readStudentReview(db,id,day,key)
    const state=await q('SELECT enabled FROM v2_access_config WHERE singleton').first()
    if(!state||typeof state.enabled!=='boolean')fail('التحكم غير متاح',503)
-   html=()=>renderStudentReview(snapshot,locale,state.enabled===false)
+   const controls=state.enabled?await ownerStudentControls(db,id,key,null,now):null;
+   if(controls)snapshot.controls=controls;
+   html=()=>renderStudentReview(snapshot,locale,state.enabled===false)+(controls?renderStudentControls(controls,key,locale):'')
   }
   if(path.startsWith('api/'))return json(snapshot)
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
-  return send(head+'<title>Academy 2.0 | Owner control center</title></head><body>'+nav(true)+'<main class="wrap portal">'+html()+'</main><script src="/academy-v2-enrollment.js" defer></script></body></html>')
+  return send(head+'<title>Academy 2.0 | Owner control center</title></head><body>'+nav(true)+'<main class="wrap portal">'+html()+'</main><script src="/academy-v2-enrollment.js" defer></script><script src="/academy-v2-release-control.js" defer></script></body></html>')
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(path==='admin/v2/plans'||path==='api/admin/v2/plans'){
@@ -391,7 +432,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const snapshot={enabled:state.enabled,drafts:await listCommercialDrafts(db),legacy:plans.map(p=>({id:p.id,name:p.name,price:p.price,currency:p.currency,days:p.days,active:p.active===true}))}
  if(path==='api/admin/v2/plans')return json(snapshot)
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
- return send(head+'<title>Academy 2.0 | Plans</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCommercialPlans(snapshot,locale)+'</main><script src="/academy-v2-plans.js" defer></script></body></html>')
+ return send(head+'<title>Academy 2.0 | Plans</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCommercialPlans({...snapshot,editable:snapshot.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-plans.js" defer></script></body></html>')
  }
  if(path==='api/admin/v2/access/draft'){
  if(!admin)fail('للإدارة فقط',403)
@@ -411,7 +452,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const state=await readAccessFoundation(db,plans,tracks)
  if(path==='api/admin/v2/access')return json(state)
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
- return send(head+'<title>Academy 2.0 | Harrab Cloud Academy</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderAccessFoundationBody(state,locale)+'</main><script src="/academy-v2-drafts.js" defer></script></body></html>')
+ return send(head+'<title>Academy 2.0 | Harrab Cloud Academy</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderAccessFoundationBody({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-drafts.js" defer></script></body></html>')
  }
  if(path==='admin'&&!admin)fail('للإدارة فقط',403)
  if(path==='account'||path==='admin')return send((locale==='en'?pageEnglish:page)(path==='admin'))
@@ -438,7 +479,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(post&&!key){
  const {subject,lesson='',text}=body
- if(staff||!str(subject,120)||!subject.trim()||!str(text,1800)||!text.trim()||!str(lesson,90)||lesson&&!(await titles()).has(lesson))fail('اكتب عنوانًا وسؤالًا واضحًا')
+ if(staff||runtime?.enabled&&lesson!==''||!str(subject,120)||!subject.trim()||!str(text,1800)||!text.trim()||!str(lesson,90)||lesson&&!(await titles()).has(lesson))fail('اكتب عنوانًا وسؤالًا واضحًا')
  const ticket=crypto.randomUUID()
  const r=await q("INSERT INTO threads SELECT ?,?,?,?,'open',?,1,? WHERE (SELECT count(*) FROM threads WHERE uid=? AND status!='closed')<10 RETURNING id",ticket,id,subject.trim(),lesson,JSON.stringify([{staff:false,text:text.trim(),at:now}]),now,id).first()
  if(!r)fail('لديك عشرة طلبات مفتوحة. أغلق طلبًا منتهيًا أولًا')
@@ -500,7 +541,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  return json(true)
  }
  if(path==='achievements'){const model=runtime?.enabled?await activeLearningSummary(db,id,now,locale):await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0});const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+'<title>Academy Harrab | Achievements</title><link rel="stylesheet" href="/academy-v2-learning.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderLearningAchievements(model,locale)+'</main>'+ecosystemFooter(locale)+'</body></html>')}
- if(['notifications','help'].includes(path)){const messages=path==='notifications'?await rows("SELECT stamp,details FROM journal WHERE target=? AND action IN ('accepted','declined','message') ORDER BY seq DESC LIMIT 20",id):[];return send(studentPage(path,email,await history(),await titles(),messages,path==='notifications'?(await list('announcement'))[0]:null))}
+ if(path==='help'||path==='admin/v2/support'){if(post)fail('طريقة غير مقبولة',405);if(path==='admin/v2/support'&&!admin)fail('للإدارة فقط',403);const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+'<title>Academy Harrab | Support</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderSupport(locale,path==='admin/v2/support')+'</main><script src="/academy-v2-support.js" defer></script></body></html>')}
+ if(path==='notifications'){const messages=path==='notifications'?await rows("SELECT stamp,details FROM journal WHERE target=? AND action IN ('accepted','declined','message') ORDER BY seq DESC LIMIT 20",id):[];return send(studentPage(path,email,await history(),await titles(),messages,path==='notifications'?(await list('announcement'))[0]:null))}
  if(path==='admin/analytics'){if(!admin)fail('للإدارة فقط',403);const exams=await q('SELECT count(*) AS attempts,count(*) FILTER (WHERE score>=threshold) AS passed,count(DISTINCT uid) AS students FROM attempts WHERE uid<>?',id).first();const marks=await q("SELECT count(*) FILTER (WHERE kind='ref_read') AS reads,count(*) FILTER (WHERE kind='ref_star') AS stars FROM activity WHERE uid<>? AND value='1'",id).first();return send((locale==='en'?adminAnalyticsEnglish:adminAnalytics)(await week(true),{...exams,...marks}))}
  if(path==='admin/overview'){if(!admin)fail('للإدارة فقط',403);const stats=await q("SELECT count(*) FILTER (WHERE id<>?) AS students,count(*) FILTER (WHERE request<>'') AS requests,count(*) FILTER (WHERE blocked<>0) AS blocked FROM users",id).first();return send((locale==='en'?adminOverviewEnglish:adminOverview)(stats.students,plans.filter(p=>p.active).length,stats.requests,stats.blocked))}
  if(path==='api/reference-mark'&&post){const {kind,item,value}=body;if(!['ref_read','ref_star'].includes(kind)||typeof item!=='string'||!/^[0-9]+$/.test(item)||String(Number(item))!==item||!referenceTopics[Number(item)]||!['','1'].includes(value))fail('بيانات غير صالحة');if(runtime?.enabled){try{return json(await scopedReferenceMark(db,id,now,{kind,item,value}))}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}if(value)await q('INSERT INTO activity VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,item) DO UPDATE SET value=excluded.value,stamp=excluded.stamp',id,kind,item,value,now).run();else await q('DELETE FROM activity WHERE uid=? AND kind=? AND item=?',id,kind,item).run();return json(true)}
@@ -617,6 +659,10 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(!updated)fail('تغيّر الطلب أو الحساب موقوف، حدّث الصفحة',409)
  await log(accept?'accepted':'declined',uid,p?.name||request)
  return json(true)
+ }
+ if(path==='api/me'&&runtime?.enabled){
+  const state=await subscriptionState(db,id,now);
+  return json({id,email,admin:false,membership:state,day,now});
  }
  if(path==='api/me')return json({id,email,admin,plans:plans.filter(p=>p.active),plan,expires:user.expires,request:user.request,limit,spent:(await used())?.spent||0,day,now})
  if(path==='api/request'&&post){
@@ -742,7 +788,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(path==='learn'){
  if(post)fail('طريقة غير مقبولة',405)
- if(url.searchParams.get('mode')==='classic'){if(runtime?.enabled)fail('Legacy workspace unavailable for active release',403);return send(shell.replace('</head>','<link rel="stylesheet" href="/responsive.css"></head>'))}
+ if(url.searchParams.get('mode')==='classic'){if(runtime?.enabled||admin&&(await readRuntimeConfig(db)).enabled)fail('Legacy workspace unavailable for active release',403);return send(shell.replace('</head>','<link rel="stylesheet" href="/responsive.css"></head>'))}
  const wanted=url.searchParams.get('lesson')
  if(wanted!==null&&(!/^[A-Za-z0-9_-]{1,90}$/.test(wanted)||url.searchParams.getAll('lesson').length!==1))fail('درس غير صالح')
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
@@ -842,7 +888,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const names=await titles()
  return json(latest.flatMap(r=>JSON.parse(r.detail)).filter(v=>!v.ok&&names.has(v.id)).map(v=>({id:v.id,title:names.get(v.id)})))
  }
- if(['repairs.js','tools.js','reference.js','app.js','motion.js','worker.js'].includes(path))return send(assets[path],'text/javascript')
+ if(['repairs.js','tools.js','reference.js','app.js','motion.js','worker.js'].includes(path)){if(admin&&(await readRuntimeConfig(db)).enabled)fail('LEGACY_WORKSPACE_DISABLED',403);return send(assets[path],'text/javascript')}
  if(path==='api/catalog'){
  const parts=C.parts.map(p=>p.map(({id,title})=>({id,title})))
  for(const r of await rows("SELECT id,(data::jsonb->>'title') title,(data::jsonb->>'unit')::int unit,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson'")){

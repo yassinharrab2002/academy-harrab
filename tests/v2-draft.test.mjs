@@ -14,6 +14,7 @@ function dbFixture({enabled=false,failAudit=false,published=false}={}){
  return {snapshot:()=>structuredClone(state),count:()=>transactions,async withTransaction(fn){
   transactions++;const working=structuredClone(state);
   const tx={prepare(sql){let args=[];return {bind(...v){args=v;return this},async first(){
+   if(sql.startsWith('SELECT release_id FROM v2_active_runtime'))return null;
    if(sql.startsWith('SELECT enabled FROM'))return {enabled};
    if(sql.startsWith('SELECT data FROM records'))return {data:'{"uid":"owner"}'};
    if(sql.startsWith('SELECT id,blocked'))return {id:args[0],blocked:0};

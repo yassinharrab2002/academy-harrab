@@ -7,6 +7,7 @@ const input={revision:0,registration:'open',availability:'available',catalog:'vi
 function fixture({enabled=false,blocked=0,failAudit=false}={}){
  let state={row:structuredClone(initial),versions:[],audit:[]};
  const adapter=s=>({prepare(sql){let a=[];return {bind(...x){a=x;return this},async first(){
+   if(sql.startsWith('SELECT release_id FROM v2_active_runtime'))return null;
   if(sql.startsWith('SELECT enabled'))return {enabled};
   if(sql.includes("kind='owner'"))return {data:'{"uid":"owner"}'};
   if(sql.startsWith('SELECT id,blocked'))return {id:a[0],blocked};

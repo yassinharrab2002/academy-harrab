@@ -97,7 +97,10 @@ try{
    console.log('ACTIVE_READER_CHROMIUM_LEASE_NAVIGATION_PROGRESS_OK');
   }finally{if(browser)await browser.close();server.close()}
  }
+ await assert.rejects(pg.query("INSERT INTO records VALUES('lesson','a',$1)",[JSON.stringify({title:'Changed',unit:0,hidden:false})]),e=>e.code==='55000');
+ await pg.exec('ALTER TABLE records DISABLE TRIGGER v2_frozen_records');
  await pg.query("INSERT INTO records VALUES('lesson','a',$1)",[JSON.stringify({title:'Changed',unit:0,hidden:false})]);
+ await pg.exec('ALTER TABLE records ENABLE TRIGGER v2_frozen_records');
  await call('api/v2/lesson?id='+node(4),undefined,409);await call('api/v2/learning-progress',{id:node(4),action:'uncomplete'},409);
  assert.equal((await pg.query("SELECT count(*)::int n FROM activity WHERE uid='s' AND kind='done'")).rows[0].n,1);
  console.log('ACTIVE_READER_SQL_HTTP_SCOPE_FINGERPRINT_PROGRESS_OK');

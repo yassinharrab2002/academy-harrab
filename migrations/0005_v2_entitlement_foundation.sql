@@ -82,7 +82,7 @@ CREATE TABLE v2_enrollment_reviews (
  legacy_request text NOT NULL,
  legacy_blocked integer NOT NULL CHECK(legacy_blocked IN (0,1)),
  revision bigint NOT NULL CHECK(revision>=1),
- state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','cancelled')),
+ state text NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','cancelled','applied')),
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
  reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 3 AND 240),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -231,7 +231,7 @@ CREATE TABLE v2_assessment_challenges (
 CREATE TABLE v2_policy_audit (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
- action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore','platform_settings_draft','release_prepare','curriculum_import')),
+ action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore','platform_settings_draft','release_prepare','curriculum_import','subscription_request','subscription_cancel','subscription_approve','subscription_decline','student_block')),
  target text NOT NULL CHECK(length(target) BETWEEN 1 AND 130),
  prior_revision bigint NOT NULL CHECK(prior_revision>=0),
  next_revision bigint NOT NULL CHECK(next_revision>prior_revision),
@@ -239,3 +239,40 @@ CREATE TABLE v2_policy_audit (
  changed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX v2_policy_audit_target ON v2_policy_audit(target,event_id);
+-- A request is an explicit manual enrollment request, never a payment or automatic grant.
+CREATE TABLE v2_subscription_requests (
+ uid text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ release_id text NOT NULL REFERENCES v2_release_candidates(id) ON DELETE RESTRICT,
+ plan_id text NOT NULL REFERENCES v2_plan_drafts(id) ON DELETE RESTRICT,
+ revision bigint NOT NULL CHECK(revision>=1),
+ state text NOT NULL CHECK(state IN ('pending','approved','declined','cancelled')),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ reason text NOT NULL DEFAULT '' CHECK(length(reason)<=240)
+);
+CREATE INDEX v2_subscription_pending ON v2_subscription_requests(state,updated_at);
+-- Freeze legacy policy/content and legacy commercial fields under the active runtime.
+-- Shared row locks also serialize in-flight legacy mutations with activation.
+CREATE FUNCTION v2_guard_legacy_records() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE active boolean;
+BEGIN
+ IF (TG_OP<>'INSERT' AND OLD.kind IN ('plan','lesson','track','unit','settings','project','exam','owner'))
+ OR (TG_OP<>'DELETE' AND NEW.kind IN ('plan','lesson','track','unit','settings','project','exam','owner')) THEN
+  SELECT enabled INTO active FROM v2_access_config WHERE singleton FOR SHARE;
+  IF active IS DISTINCT FROM false THEN RAISE EXCEPTION 'Legacy policy is frozen during Academy 2.0' USING ERRCODE='55000'; END IF;
+ END IF;
+ IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;
+END;
+$$;
+CREATE TRIGGER v2_frozen_records BEFORE INSERT OR UPDATE OR DELETE ON records FOR EACH ROW EXECUTE FUNCTION v2_guard_legacy_records();
+CREATE FUNCTION v2_guard_legacy_membership() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE active boolean;
+BEGIN
+ IF NEW.plan IS DISTINCT FROM OLD.plan OR NEW.expires IS DISTINCT FROM OLD.expires OR NEW.request IS DISTINCT FROM OLD.request OR NEW.bonus IS DISTINCT FROM OLD.bonus THEN
+  SELECT enabled INTO active FROM v2_access_config WHERE singleton FOR SHARE;
+  IF active IS DISTINCT FROM false THEN RAISE EXCEPTION 'Legacy membership is frozen during Academy 2.0' USING ERRCODE='55000'; END IF;
+ END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE TRIGGER v2_frozen_membership BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION v2_guard_legacy_membership();

@@ -11,6 +11,7 @@ function fixture({enabled=false,failAudit=false}={}){
  let state={nodes:{},versions:[],audit:[]};
  return {snapshot:()=>structuredClone(state),async withTransaction(fn){
   const w=structuredClone(state);const tx={prepare(sql){let a=[];return {bind(...v){a=v;return this},async first(){
+   if(sql.startsWith('SELECT release_id FROM v2_active_runtime'))return null;
    if(sql.startsWith('SELECT enabled'))return {enabled};
    if(sql.startsWith('SELECT data FROM records'))return {data:'{"uid":"owner"}'};
    if(sql.startsWith('SELECT id,blocked'))return {id:a[0],blocked:0};

@@ -61,7 +61,7 @@ export async function saveCurriculumDraft(db,actorUid,input,knownLessons){
  if(typeof db.withTransaction!=='function')reject('ATOMIC_STORAGE_UNAVAILABLE',503);
  return db.withTransaction(async tx=>{
   const cfg=await tx.prepare('SELECT enabled FROM v2_access_config WHERE singleton FOR UPDATE').first();
-  if(!cfg||cfg.enabled!==false)reject('DRAFT_WRITES_DISABLED',409);
+  if(!cfg||typeof cfg.enabled!=='boolean'||cfg.enabled===true&&!await tx.prepare('SELECT release_id FROM v2_active_runtime WHERE singleton').first())reject('DRAFT_WRITES_DISABLED',409);
   const owner=await tx.prepare("SELECT data FROM records WHERE kind='owner' AND id='primary' FOR SHARE").first();
   let ownerId;try{ownerId=JSON.parse(owner?.data||'{}')?.uid}catch{reject('INVALID_OWNER_STATE',409)}
   if(ownerId!==actorUid)reject('OWNER_REQUIRED',403);

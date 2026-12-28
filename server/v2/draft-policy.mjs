@@ -28,7 +28,7 @@ export async function saveDraftPolicy(db,actorUid,input,trackChoices){
  if(typeof db.withTransaction!=='function')reject('ATOMIC_STORAGE_UNAVAILABLE',503);
  return db.withTransaction(async tx=>{
   const config=await tx.prepare('SELECT enabled FROM v2_access_config WHERE singleton FOR UPDATE').first();
-  if(!config||config.enabled!==false)reject('DRAFT_WRITES_DISABLED',409);
+  if(!config||typeof config.enabled!=='boolean'||config.enabled===true&&!await tx.prepare('SELECT release_id FROM v2_active_runtime WHERE singleton').first())reject('DRAFT_WRITES_DISABLED',409);
   const owner=await tx.prepare("SELECT data FROM records WHERE kind='owner' AND id='primary' FOR SHARE").first();
   if(!owner||readJson(owner.data).uid!==actorUid)reject('OWNER_REQUIRED',403);
   const actor=await tx.prepare('SELECT id,blocked FROM users WHERE id=? FOR SHARE').bind(actorUid).first();
