@@ -88,6 +88,9 @@ echo "ACADEMY_TEST_POSTGRES_IMAGE=$pg_image"
 step=image-build
 docker build --pull=false -t "$image" "$src"
 echo ACADEMY_CANDIDATE_IMAGE_BUILT
+step=sealed-english-corpus
+docker run --rm --network none --read-only --env-file "$tmp/legacy.env" --memory 384m --cpus 1 --mount "type=bind,src=$src/ops/translation-corpus.mjs,dst=/app/translation-corpus.mjs,readonly" --entrypoint node "$image" /app/translation-corpus.mjs verify /app/academy.enc
+echo ACADEMY_SEALED_ENGLISH_ACCEPTANCE_OK
 step=postgres-network
 docker network create --internal "$network" >/dev/null
 echo ACADEMY_TEST_NETWORK_READY
