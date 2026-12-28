@@ -1,3 +1,4 @@
+import {noteAuthEvent} from './product/security-observations.mjs';
 import {renderStudioDocument} from './studio-shell.mjs';
 import {localeOf} from './i18n.mjs'
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto'
@@ -132,11 +133,11 @@ export async function auth(db,req,kind){
  }
  const data=new URLSearchParams(await req.text())
  const email=(data.get('email')||'').trim().toLowerCase(),pw=data.get('password')||''
- if(!valid(email,pw))return render(kind,'راجع البريد وطول كلمة المرور.',400)
+ if(!valid(email,pw)){if(kind==='login')noteAuthEvent('login_invalid');return render(kind,'راجع البريد وطول كلمة المرور.',400)}
  const now=Date.now()
  for(const [key,v] of attempts)if(v.until<=now)attempts.delete(key)
  const count=attempts.get(email)||{n:0,until:now+600000}
- if(count.n>=8||active>=3||attempts.size>=2000)return render(kind,'محاولات كثيرة. حاول لاحقًا.',429)
+ if(count.n>=8||active>=3||attempts.size>=2000){if(kind==='login')noteAuthEvent('login_throttled');return render(kind,'محاولات كثيرة. حاول لاحقًا.',429)}
  attempts.set(email,{n:count.n+1,until:count.until})
  active++
  try{
@@ -152,7 +153,7 @@ export async function auth(db,req,kind){
  if(!uid)return closedRegistration(locale,403)
  }else{
  const ok=await verify(pw,row?.secret||'00000000000000000000000000000000:'+'00'.repeat(64))
- if(!ok||!row)return render(kind,'بيانات الدخول غير صحيحة.',401)
+ if(!ok||!row){noteAuthEvent('login_invalid');return render(kind,'بيانات الدخول غير صحيحة.',401)}
  uid=row.uid
  const factor=(await db.query("SELECT data FROM records WHERE kind='totp' AND id=$1",[uid])).rows[0]
  const state=JSON.parse(factor?.data||'{}')
@@ -161,16 +162,17 @@ export async function auth(db,req,kind){
  const step=verifyCode(openSecret(state.secret,uid),supplied,state.last)
  const backup=/^[a-f0-9]{32}$/.test(supplied)?digest(supplied):''
  const backups=Array.isArray(state.backups)?state.backups:[]
- if(step===null&&(!backup||!backups.includes(backup)))return render(kind,'أدخل رمز المصادقة الثنائية الصحيح.',401)
+ if(step===null&&(!backup||!backups.includes(backup))){noteAuthEvent('login_factor_denied');return render(kind,'أدخل رمز المصادقة الثنائية الصحيح.',401)}
  const consumed=await db.query("UPDATE records SET data=$1 WHERE kind='totp' AND id=$2 AND data=$3",[JSON.stringify({...state,last:step===null?state.last:step,backups:step===null?backups.filter(x=>x!==backup):backups}),uid,factor.data])
- if(!consumed.rowCount)return render(kind,'أعد المحاولة برمز جديد.',401)
+ if(!consumed.rowCount){noteAuthEvent('login_factor_denied');return render(kind,'أعد المحاولة برمز جديد.',401)}
  }
  }
- if((await db.query('SELECT blocked FROM users WHERE id=$1',[uid])).rows[0]?.blocked)return render(kind,'الحساب موقوف.',403)
+ if((await db.query('SELECT blocked FROM users WHERE id=$1',[uid])).rows[0]?.blocked){if(kind==='login')noteAuthEvent('login_blocked');return render(kind,'الحساب موقوف.',403)}
  attempts.delete(email)
  const token=randomBytes(32).toString('hex')
  await db.query('DELETE FROM sessions WHERE expires<=extract(epoch from now()) OR digest=$1',[getToken(req)])
  await db.query('INSERT INTO sessions VALUES($1,$2,extract(epoch from now())::int+43200)',[digest(token),uid])
+ if(kind==='login')noteAuthEvent('login_success');
  return redirect('/account',setCookie(token,43200))
  }finally{active--}
 }

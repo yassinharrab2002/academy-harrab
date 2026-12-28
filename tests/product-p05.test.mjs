@@ -37,3 +37,10 @@ test('notification pages render only plain text, explicit publishing and read ac
  const owner=renderOwnerNotices([n],'en',1000);assert.match(owner,/&lt;notice&gt;/);assert.match(owner,/data-notice-action="publish"/);assert.doesNotMatch(owner,/<script>not code/);
  const student=renderStudentNotices([n],'en');assert.match(student,/data-notice-mark/);assert.doesNotMatch(student,/data-notice-action|<script>not code/);new Function(noticesScript);
 });
+
+test('authentication observations retain only bounded aggregate events within 24 hourly buckets',async()=>{
+ const {noteAuthEvent,authObservationSummary}=await import('../server/product/security-observations.mjs');
+ const base=Date.parse('2026-12-28T12:00:00Z');noteAuthEvent('login_invalid',base);noteAuthEvent('login_success',base+1000);noteAuthEvent('private@example.invalid',base);
+ const old=authObservationSummary(base+1000);assert.equal(old.login_invalid,1);assert.equal(old.login_success,1);assert.doesNotMatch(JSON.stringify(old),/example.invalid/);
+ const later=authObservationSummary(base+24*3600000);assert.equal(later.login_invalid,0);
+});

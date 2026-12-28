@@ -1,3 +1,4 @@
+import {authObservationSummary} from './security-observations.mjs';
 import {englishQuestion} from '../v2/assessment-localization.mjs';
 import {readTelemetrySummary} from './ide-telemetry.mjs';
 import {datedWindow} from './learner-insights.mjs';
@@ -32,8 +33,8 @@ export async function readAdminProduct(db,actor,{section,day,now,course,page=1})
  const dates=datedWindow(day,28),week=dates[21],start=now-30*86400;
  if(section==='localization')return curriculumLocalization(course,page);
  if(section==='health'){
-  const d=await first(db,"SELECT count(*)::int migrations FROM schema_history");
-  return {database:true,migrations:d.migrations,uptime:Math.floor(process.uptime()),rssMiB:Math.round(process.memoryUsage().rss/1048576),node:process.versions.node};
+  const startMs=performance.now(),d=await first(db,"SELECT count(*)::int migrations,pg_database_size(current_database())::bigint bytes FROM schema_history");
+  return {database:true,migrations:d.migrations,databaseBytes:Number(d.bytes),queryMs:Math.max(0,Math.round(performance.now()-startMs)),uptime:Math.floor(process.uptime()),rssMiB:Math.round(process.memoryUsage().rss/1048576),node:process.versions.node};
  }
  if(section==='lab'){
   const counts=await first(db,"SELECT (SELECT count(*)::int FROM ide_workspaces WHERE uid<>?) workspaces,(SELECT count(*)::int FROM ide_workspaces WHERE uid<>? AND updated_at>=?) updated,(SELECT count(*)::int FROM ide_workspace_versions WHERE uid<>?) versions,(SELECT count(*)::int FROM drafts WHERE uid<>?) legacy,(SELECT count(*)::int FROM ide_project_workspaces WHERE uid<>?) projects,(SELECT count(*)::int FROM ide_project_versions WHERE uid<>?) project_versions",actor,actor,now-86400,actor,actor,actor,actor);
@@ -42,7 +43,8 @@ export async function readAdminProduct(db,actor,{section,day,now,course,page=1})
  if(section==='security'){
   const counts=await first(db,"SELECT (SELECT count(*)::int FROM sessions s JOIN users u ON u.id=s.uid WHERE s.expires>? AND u.blocked=0) sessions,(SELECT count(*)::int FROM records r JOIN users u ON u.id=r.id WHERE r.kind='totp' AND u.blocked=0 AND r.data::jsonb->>'enabled'='true') factors,(SELECT count(*)::int FROM users WHERE blocked<>0 AND id<>?) blocked",now,actor);
   const audit=await all(db,"SELECT action,changed_at::text at FROM v2_policy_audit ORDER BY event_id DESC LIMIT 25");
-  return {...counts,audit};
+  const journal=await all(db,"SELECT action,stamp FROM journal ORDER BY seq DESC LIMIT 25");
+  return {...counts,audit,journal,auth:authObservationSummary(now*1000)};
  }
  const counts=await first(db,"SELECT count(*)::int students,count(*) FILTER(WHERE blocked=0)::int unblocked,count(*) FILTER(WHERE joined>=?)::int joined,count(*) FILTER(WHERE blocked<>0)::int blocked FROM users WHERE id<>?",start,actor);
  const active=await first(db,"SELECT count(DISTINCT d.uid)::int learners FROM usage d JOIN users u ON u.id=d.uid AND u.blocked=0 WHERE d.uid<>? AND d.day BETWEEN ? AND ? AND d.spent>0",actor,week,day);

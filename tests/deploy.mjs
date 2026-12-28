@@ -35,10 +35,14 @@ try{
  assert.equal((await get('api/me')).status,401)
  assert.equal((await get('api/catalog')).status,401)
  assert.equal((await get('login','',new URLSearchParams({email:options.ADMIN_EMAIL,password:secret}),'https://other.invalid')).status,403)
+ const deniedLogin=await get('login','',new URLSearchParams({email:'fake-observation@example.invalid',password:secret}));assert.equal(deniedLogin.status,401);
  const cookie=await login(options.ADMIN_EMAIL)
  const r=await get('api/admin/database',cookie)
  assert.equal(r.status,200)
  assert.equal((await r.json()).migrations,10)
+ const security=await get('admin/product/security?lang=en',cookie);assert.equal(security.status,200);const securityHtml=await security.text();assert.match(securityHtml,/<td>Invalid details<\/td><td>1<\/td>/);assert.match(securityHtml,/<td>Successful sign-ins<\/td><td>1<\/td>/);assert.doesNotMatch(securityHtml,/fake-observation@example.invalid/);
+ const health=await get('admin/product/health?lang=en',cookie);assert.equal(health.status,200);assert.match(await health.text(),/Database footprint/);
+
  const student=await login('learner@example.org','register')
  assert.equal((await get('api/admin',student)).status,403)
  assert.equal((await get('api/me',student)).status,200)
