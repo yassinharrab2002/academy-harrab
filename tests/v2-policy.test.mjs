@@ -85,7 +85,7 @@ test('actual owner-only service route works against a strictly read-only synthet
  const dir=await mkdtemp(join(tmpdir(),'academy-v2-route-'));
  try{
   await mkdir(join(dir,'v2'));
-  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
   const executed=[];
@@ -119,6 +119,8 @@ test('actual owner-only service route works against a strictly read-only synthet
   const deniedEnrollment=await serve(new Request(origin+'/api/admin/v2/enrollment-review',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'}),db,student);assert.equal(deniedEnrollment.status,403);
   const deniedDirectory=await serve(new Request(origin+'/api/admin/v2/students'),db,student);assert.equal(deniedDirectory.status,403);
   assert.equal((await serve(new Request(origin+'/admin/v2/overview'),db,null)).status,302);
+  const deniedContent=await serve(new Request(origin+'/api/admin/v2/curriculum',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'}),db,student);assert.equal(deniedContent.status,403);
+  assert.equal((await serve(new Request(origin+'/admin/v2/curriculum'),db,null)).status,302);
   assert.ok(executed.every(sql=>sql.startsWith('SELECT ')));
  }finally{await rm(dir,{recursive:true,force:true})}
 });

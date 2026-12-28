@@ -12,7 +12,7 @@ export function academyAuthHeader(locale){
 export function workspaceMenu(locale,admin=false,current='/dashboard',ownerView=false){
  const groups=ownerView?[
   ['Overview','نظرة عامة',[['/admin/v2/overview','Control center 2.0','مركز تحكم 2.0'],['/admin/v2/students','Students & enrollment','الطلاب والاشتراكات'],['/admin/overview','Legacy overview','نظرة عامة حالية'],['/admin/analytics','Analytics','التحليلات'],['/admin/v2/access','Access policies 2.0','صلاحيات الولوج 2.0'],['/admin/v2/plans','Plan catalogue 2.0','كتالوج الخطط 2.0']]],
-  ['Administration','الإدارة',[['/admin','Admin tools','أدوات الإدارة'],['/admin/certificates','Certificates','الشهادات'],['/admin/password-reset','Account recovery','استعادة الحساب']]],
+  ['Administration','الإدارة',[['/admin/v2/curriculum','Curriculum studio','استوديو المنهج'],['/admin','Admin tools','أدوات الإدارة'],['/admin/certificates','Certificates','الشهادات'],['/admin/password-reset','Account recovery','استعادة الحساب']]],
   ['Workspace','مساحة العمل',[['/dashboard','Student dashboard','لوحة الطالب'],['/settings','Settings','الإعدادات']]],
  ]:[
   ['Workspace','مساحة العمل',[['/dashboard','Dashboard','لوحة التعلم'],['/learn','Lessons','الدروس'],['/study','Study hub','مركز الدراسة'],['/roadmap','Roadmap','خارطة التعلم']]],
@@ -44,7 +44,7 @@ export function renderPublicBody(path,logged,parts,locale){
 }
 const authRoutes=new Set(['/login','/register','/logout','/password/recover','/admin/password-reset','/security/totp']);
 const studentRoutes=new Set(['/account','/settings','/study','/roadmap','/library','/reference','/portfolio','/exams','/certificates','/notifications','/achievements','/help']);
-const ownerRoutes=new Set(['/admin','/admin/overview','/admin/analytics','/admin/certificates','/admin/v2/access','/admin/v2/plans','/admin/v2/overview','/admin/v2/students','/admin/v2/student']);
+const ownerRoutes=new Set(['/admin','/admin/overview','/admin/analytics','/admin/certificates','/admin/v2/access','/admin/v2/plans','/admin/v2/overview','/admin/v2/students','/admin/v2/student','/admin/v2/curriculum','/admin/v2/curriculum/node']);
 /** Presentation-only transformation; never changes data, handlers, form actions or authorization. */
 export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',status=200}={}){
  if(typeof html!=='string'||!/^\s*<!doctype html>/i.test(html))return html;

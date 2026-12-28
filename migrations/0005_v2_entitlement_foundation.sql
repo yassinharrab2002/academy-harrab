@@ -94,10 +94,47 @@ CREATE TABLE v2_enrollment_reviews (
   ELSE false END)
 );
 CREATE INDEX v2_enrollment_review_state ON v2_enrollment_reviews(state,updated_at);
+-- Draft curriculum hierarchy; legacy encrypted curriculum and lesson records are untouched.
+CREATE TABLE v2_curriculum_nodes (
+ id text PRIMARY KEY CHECK(id ~ '^node-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'),
+ kind text NOT NULL CHECK(kind IN ('course','track','unit','lesson')),
+ parent_id text,
+ parent_kind text GENERATED ALWAYS AS (CASE kind WHEN 'track' THEN 'course' WHEN 'unit' THEN 'track' WHEN 'lesson' THEN 'unit' ELSE NULL::text END) STORED,
+ position integer NOT NULL CHECK(position BETWEEN 0 AND 1000000),
+ source_lesson_id text UNIQUE,
+ title_ar text NOT NULL CHECK(length(title_ar)<=100),
+ title_en text NOT NULL CHECK(length(title_en)<=100),
+ summary_ar text NOT NULL CHECK(length(summary_ar)<=500),
+ summary_en text NOT NULL CHECK(length(summary_en)<=500),
+ body_ar text NOT NULL CHECK(length(body_ar)<=12000),
+ body_en text NOT NULL CHECK(length(body_en)<=12000),
+ example_code text NOT NULL CHECK(length(example_code)<=8000),
+ exercise_ar text NOT NULL CHECK(length(exercise_ar)<=3000),
+ exercise_en text NOT NULL CHECK(length(exercise_en)<=3000),
+ archived boolean NOT NULL DEFAULT false,
+ revision bigint NOT NULL CHECK(revision>=1),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ CHECK(length(btrim(title_ar))+length(btrim(title_en))>0),
+ CHECK((kind='course' AND parent_id IS NULL) OR (kind<>'course' AND parent_id IS NOT NULL AND parent_id<>id)),
+ CHECK(source_lesson_id IS NULL OR (kind='lesson' AND length(source_lesson_id) BETWEEN 1 AND 90)),
+ CHECK(kind='lesson' OR (source_lesson_id IS NULL AND body_ar='' AND body_en='' AND example_code='' AND exercise_ar='' AND exercise_en='')),
+ UNIQUE(id,kind),
+ FOREIGN KEY(parent_id,parent_kind) REFERENCES v2_curriculum_nodes(id,kind) ON DELETE RESTRICT
+);
+CREATE INDEX v2_curriculum_parent_order ON v2_curriculum_nodes(parent_id,archived,position,id);
+CREATE TABLE v2_curriculum_versions (
+ node_id text NOT NULL REFERENCES v2_curriculum_nodes(id) ON DELETE RESTRICT,
+ revision bigint NOT NULL CHECK(revision>=1),
+ snapshot jsonb NOT NULL CHECK(jsonb_typeof(snapshot)='object'),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ saved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(node_id,revision)
+);
 CREATE TABLE v2_policy_audit (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
- action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel')),
+ action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore')),
  target text NOT NULL CHECK(length(target) BETWEEN 1 AND 130),
  prior_revision bigint NOT NULL CHECK(prior_revision>=0),
  next_revision bigint NOT NULL CHECK(next_revision>prior_revision),

@@ -6,6 +6,9 @@ import {renderCommercialPlans,commercialEditorScript} from './v2/commercial-ui.m
 import {saveEnrollmentReview} from './v2/enrollment-review.mjs'
 import {readOwnerOverview,readStudentDirectory,readStudentReview} from './v2/owner-directory.mjs'
 import {renderOwnerOverview,renderStudentDirectory,renderStudentReview,enrollmentReviewScript} from './v2/owner-ui.mjs'
+import {currentLessonInventory,saveCurriculumDraft} from './v2/curriculum-draft.mjs'
+import {readCurriculumOverview,readCurriculumNode} from './v2/curriculum-read.mjs'
+import {renderCurriculumOverview,renderCurriculumNode,curriculumEditorScript} from './v2/curriculum-ui.mjs'
 import {harrabBrandSvg,academyBrand,workspaceMenu,renderHomeBody,renderPublicBody,decorateAcademyDocument,academyRedesignCSS} from './academy-design.mjs'
 import {ecosystemBar,ecosystemFooter,academyPathways,academyTechnology,academyPlatformCards,localPractice,practiceScript,academyEcosystemCSS} from './ecosystem-ui.mjs'
 import {randomBytes} from 'node:crypto'
@@ -168,6 +171,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
+ if(path==='academy-v2-curriculum.js')return send(curriculumEditorScript,'text/javascript')
  if(path==='academy-sw.js')return send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate'||e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>new Response('<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Academy Harrab</title><h1>لا يوجد اتصال بالإنترنت</h1><p>أعد الاتصال لمتابعة التعلم بأمان.</p><a href=\"/\">إعادة المحاولة</a></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})))});",'text/javascript')
  if(path==='pwa.js')return send("if('serviceWorker' in navigator&&window.isSecureContext)window.addEventListener('load',()=>navigator.serviceWorker.register('/academy-sw.js').catch(()=>{}));",'text/javascript')
  if(path==='study-goal.js')return send("document.getElementById('studyGoal')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,b=form.querySelector('button'),status=document.getElementById('goalStatus');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/activity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'goal',item:'weekly',value:document.getElementById('goalMinutes').value})});if(!r.ok)throw Error();location.reload()}catch{status.textContent='تعذر حفظ الهدف';b.disabled=false}})",'text/javascript')
@@ -200,7 +204,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
@@ -220,6 +224,27 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(['admin/v2/curriculum','admin/v2/curriculum/node','api/admin/v2/curriculum','api/admin/v2/curriculum/node'].includes(path)){
+ if(!admin)fail('للإدارة فقط',403)
+ try{
+  if(path.endsWith('/node')){
+   if(post)fail('طريقة غير مقبولة',405)
+   if(url.searchParams.getAll('id').length!==1||[...url.searchParams.keys()].some(k=>!['id','lang'].includes(k)))fail('طلب غير صالح',400)
+   const state=await readCurriculumNode(db,key)
+   if(path.startsWith('api/'))return json(state)
+   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+   return send(head+'<title>Academy 2.0 | Curriculum draft</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumNode(state,locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
+  }
+  if(post&&path!=='api/admin/v2/curriculum')fail('طريقة غير مقبولة',405)
+  const edits=await rows("SELECT id,data::jsonb->>'title' title,(data::jsonb->>'unit')::int unit,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson' ORDER BY id LIMIT 5001")
+  const inventory=currentLessonInventory(C.parts,edits)
+  if(post)return json({success:true,data:await saveCurriculumDraft(db,id,body,new Set(inventory.map(l=>l.id)))})
+  const state=await readCurriculumOverview(db,inventory,url.searchParams)
+  if(path.startsWith('api/'))return json(state)
+  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+  return send(head+'<title>Academy 2.0 | Curriculum studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumOverview(state,locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);if(e?.code==='23505')return send(JSON.stringify({success:false,error:'DUPLICATE_SOURCE_LESSON'}),'application/json',409);throw e}
  }
  if(['admin/v2/overview','api/admin/v2/overview','admin/v2/students','api/admin/v2/students','admin/v2/student','api/admin/v2/student','api/admin/v2/enrollment-review'].includes(path)){
  if(!admin)fail('للإدارة فقط',403)

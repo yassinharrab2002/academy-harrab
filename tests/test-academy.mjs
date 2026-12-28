@@ -89,6 +89,24 @@ await call('api/admin/v2/enrollment-review','o',{action:'cancel',uid:'s',revisio
 assert.equal((await pool.query("SELECT state FROM v2_enrollment_reviews WHERE uid='s'")).rows[0].state,'cancelled')
 assert.equal((await pool.query("SELECT enabled FROM v2_access_config WHERE singleton")).rows[0].enabled,false)
 console.log('ACADEMY_V2_ENROLLMENT_REVIEW_NO_SUBSCRIPTION_MUTATION_OK')
+await call('admin/v2/curriculum','s',null,403)
+assert.match(await call('admin/v2/curriculum','o'),/استوديو المنهج/)
+const studio=await call('api/admin/v2/curriculum','o')
+assert(studio.legacyCount>=372)
+const contentInput={action:'create',reason:'Fixture draft',kind:'course',parentId:null,sourceLessonId:null,position:0,titleAr:'دورة اختبار',titleEn:'Fixture course',summaryAr:'',summaryEn:'',bodyAr:'',bodyEn:'',exampleCode:'',exerciseAr:'',exerciseEn:''}
+await call('api/admin/v2/curriculum','s',contentInput,403)
+const originalEditCount=(await pool.query("SELECT count(*) n FROM records WHERE kind='lesson'")).rows[0].n
+const draftCourse=(await call('api/admin/v2/curriculum','o',contentInput)).data
+const draftTrack=(await call('api/admin/v2/curriculum','o',{...contentInput,kind:'track',parentId:draftCourse.id})).data
+const draftUnit=(await call('api/admin/v2/curriculum','o',{...contentInput,kind:'unit',parentId:draftTrack.id})).data
+const draftLesson=(await call('api/admin/v2/curriculum','o',{...contentInput,kind:'lesson',parentId:draftUnit.id,sourceLessonId:'0-0'})).data
+assert.equal(draftLesson.published,false)
+await call('api/admin/v2/curriculum','o',{...contentInput,kind:'lesson',parentId:draftUnit.id,sourceLessonId:'0-0'},409)
+await call('api/admin/v2/curriculum','o',{action:'archive',id:draftCourse.id,revision:1,reason:'Parent guard'},409)
+assert.equal((await pool.query("SELECT count(*) n FROM v2_curriculum_versions")).rows[0].n,4)
+assert.equal((await pool.query("SELECT count(*) n FROM records WHERE kind='lesson'")).rows[0].n,originalEditCount)
+console.log('ACADEMY_V2_CURRICULUM_DRAFT_ONLY_OK')
+
 
 
 // Regression coverage for the redesigned portal and reference center.
