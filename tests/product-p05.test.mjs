@@ -22,3 +22,11 @@ test('owner pages show explicit limits and no simulated execution metrics',()=>{
  assert.equal(renderStudioDocument(html,'/admin/product/lab',{signedIn:true,ownerAccess:false,locale}),null);
  }
 });
+
+test('telemetry accepts only explicit consent, result and bounded duration; owner controls are explicit',async()=>{
+ const {normalizeReport}=await import('../server/product/ide-telemetry.mjs');
+ assert.deepEqual(normalizeReport({mode:'run',ok:true,durationMs:100,consented:true}),{runs:1,tests:0,failures:0,duration:100});
+ for(const v of [{mode:'run',ok:true,durationMs:100,consented:false},{mode:'run',ok:true,durationMs:60001,consented:true},{mode:'trace',ok:true,durationMs:100,consented:true},{mode:'run',ok:true,durationMs:100,consented:true,code:'private'}])assert.throws(()=>normalizeReport(v),/INVALID_TELEMETRY/);
+ const html=renderAdminProduct('lab',{workspaces:0,updated:0,versions:0,legacy:0,projects:0,project_versions:0,telemetry:{enabled:false,revision:0}},'en');
+ assert.match(html,/Enable optional reporting/);assert.match(html,/data-owner-telemetry/);assert.doesNotMatch(html,/Lab executions/);
+});

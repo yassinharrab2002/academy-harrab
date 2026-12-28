@@ -131,6 +131,6 @@ try{
  await activationReview(db,owner,course,prepared.id,{...input,proof:rollback.proof,code:''},clock);assert.equal((await call('api/v2/subscription','student')).expires,clock+60*86400);
  await activationReview(db,owner,course,candidate.id,{...input,proof:(await activationReview(db,owner,course,candidate.id,null,clock)).proof,code:''},clock);
  const registration=await auth(pool,new Request(origin+'/register'),'register');assert.equal(registration.status,403);
- const schema=await pool.query('SELECT count(*) n FROM schema_history');assert.equal(schema.rows[0].n,9);
+ const schema=await pool.query('SELECT count(*) n FROM schema_history');assert.equal(schema.rows[0].n,10);
  console.log('ACADEMY_V2_REAL_POSTGRES_16_ACTIVATION_SUBSCRIPTION_RENEWAL_ROTATION_OK');
 }finally{await pool.end();await rm(dir,{recursive:true,force:true})}

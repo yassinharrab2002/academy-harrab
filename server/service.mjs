@@ -1,6 +1,7 @@
+import {telemetryStatus,recordTelemetry,saveTelemetryPolicy} from './product/ide-telemetry.mjs';
 import {readCurriculumBuilder,renderCurriculumBuilder,curriculumBuilderScript,curriculumBuilderCSS} from './product/curriculum-builder.mjs';
 import {adminSections,readAdminProduct} from './product/admin-intelligence.mjs';
-import {renderAdminProduct,adminProductCSS,adminTitles} from './product/admin-intelligence-ui.mjs';
+import {renderAdminProduct,adminProductCSS,adminTitles,ownerTelemetryScript} from './product/admin-intelligence-ui.mjs';
 import {ownChallengeStatus,recordChallengePractice,renderDailyChallenge,challengeCSS,challengeScript} from './product/challenges.mjs';
 import {renderLessonStudio,lessonStudioCSS,lessonStudioScript} from './product/lesson-studio.mjs';
 import {ownIDEWorkspace,saveIDEWorkspace} from './product/ide-storage.mjs';
@@ -212,6 +213,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-curriculum-builder.js')return send(curriculumBuilderScript,'text/javascript')
  if(path==='academy-curriculum-builder.css')return send(curriculumBuilderCSS,'text/css')
+ if(path==='academy-product-admin.js')return send(ownerTelemetryScript,'text/javascript')
  if(path==='academy-product-admin.css')return send(adminProductCSS,'text/css')
  if(path==='academy-product-dashboard.css')return send(productDashboardCSS,'text/css')
  if(path==='academy-career.css')return send(careerCSS,'text/css')
@@ -336,6 +338,15 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   if(runtime?.enabled){try{await activeLabPolicy(db,id,null,now)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}
   const state=await ownChallengeStatus(db,id,day),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
   return send(head+'<title>Academy | Daily Python challenge</title><link rel="stylesheet" href="/academy-challenges.css"><link rel="stylesheet" href="/academy-ide.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderDailyChallenge(state,locale,day)+'</main><script src="/academy-challenges.js" defer></script><script src="/academy-ide.js" defer></script></body></html>');
+ }
+ if(path==='api/product/ide-telemetry'){
+  if(url.search)fail('INVALID_QUERY',400);
+  try{if(post){if(runtime?.enabled)await activeLabPolicy(db,id,null,now);return json(await recordTelemetry(db,id,now,body))}return json(await telemetryStatus(db))}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='api/admin/product/ide-telemetry-policy'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(!post||url.search)fail('INVALID_QUERY',400);
+  try{return json({success:true,data:await saveTelemetryPolicy(db,id,body)})}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
  }
  if(path==='api/product/ide-workspace'){
   try{
@@ -484,7 +495,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   try{
    const snapshot=await readAdminProduct(db,id,{section,day,now,course:C,page:Number(pageText)});
    const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
-   return send(head+'<title>'+adminTitles[section][locale==='en'?0:1]+' | Academy</title><link rel="stylesheet" href="/academy-product-dashboard.css"><link rel="stylesheet" href="/academy-product-admin.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderAdminProduct(section,snapshot,locale)+'</main></body></html>');
+   return send(head+'<title>'+adminTitles[section][locale==='en'?0:1]+' | Academy</title><link rel="stylesheet" href="/academy-product-dashboard.css"><link rel="stylesheet" href="/academy-product-admin.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderAdminProduct(section,snapshot,locale)+'</main>'+(section==='lab'?'<script defer src="/academy-product-admin.js"></script>':'')+'</body></html>');
   }catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
  }
  if(['admin/v2/overview','api/admin/v2/overview','admin/v2/students','api/admin/v2/students','admin/v2/student','api/admin/v2/student','api/admin/v2/enrollment-review'].includes(path)){

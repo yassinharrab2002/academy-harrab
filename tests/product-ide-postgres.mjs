@@ -51,6 +51,16 @@ try{
  assert.equal((await request('/api/admin/product/curriculum-order',{userId:b,email:b+'@example.invalid'},'POST',order)).status,403);
  const result=await request('/api/admin/product/curriculum-order',ownerIdentity,'POST',order);assert.equal(result.status,200);assert.deepEqual((await result.json()).data,{changed:2,published:false,activated:false});
  await assert.rejects(reorderCurriculumDraft(db,owner,order),/STALE_REVISION/);
+ const report={mode:'run',ok:true,durationMs:120,consented:true},studentIdentity={userId:b,email:b+'@example.invalid'};
+ assert.equal((await request('/api/product/ide-telemetry',studentIdentity,'POST',report)).status,403);
+ const enable={enabled:true,revision:0,reason:'isolated opt-in observation test'};
+ assert.equal((await request('/api/admin/product/ide-telemetry-policy',studentIdentity,'POST',enable)).status,403);
+ assert.equal((await request('/api/admin/product/ide-telemetry-policy',ownerIdentity,'POST',enable)).status,200);
+ assert.equal((await request('/api/product/ide-telemetry',studentIdentity,'POST',{...report,consented:false})).status,400);
+ assert.equal((await request('/api/product/ide-telemetry',studentIdentity,'POST',report)).status,200);
+ const telemetry=(await readAdminProduct(db,owner,{section:'lab',day,now,course:{parts:[]}})).telemetry;assert.equal(telemetry.runs,1);assert.equal(telemetry.duration_ms,120);
+ assert.equal((await request('/api/admin/product/ide-telemetry-policy',ownerIdentity,'POST',{enabled:false,revision:1,reason:'isolated purge'})).status,200);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM ide_telemetry_hourly')).rows[0].n,0);
  await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[owner]);assert.equal((await request('/admin/product/overview',ownerIdentity)).status,403);
  console.log('ACADEMY_PRODUCT_OWNER_REAL_POSTGRES_ROUTES_AGGREGATES_OK');
  console.log('ACADEMY_IDE_REAL_POSTGRES_ISOLATION_HISTORY_LEASE_OK');
