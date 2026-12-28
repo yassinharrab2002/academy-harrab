@@ -39,15 +39,15 @@ test('the service wires local routes and keeps actual learning/authentication ro
  assert.match(service,/path==='practice'\)/);
  assert.match(service,/path==='practice\.js'/);
  assert.match(service,/path==='learn'/);
- assert.match(service,/academyPathways\('ar',logged,C\.parts\)/);
- assert.match(service,/academyPathways\('en',logged,C\.parts\)/);
+ assert.match(service,/renderHomeBody\(cfg,plans,logged,C\.parts,locale\)/);
+ assert.match(service,/renderPublicBody\(path,logged,C\.parts,locale\)/);
  assert.match(service,/const login='\/login'/);
 });
 
 test('actual service public routes work against synthetic lesson metadata and a read-only database fixture',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'academy-ui-fixture-'));
  try{
-  for(const name of ['service.mjs','ecosystem-ui.mjs','i18n.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  for(const name of ['service.mjs','ecosystem-ui.mjs','academy-design.mjs','i18n.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<a href="#home">Academy</a>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}],[{id:'b'},{id:'c'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
   const db={prepare(sql){assert.equal(sql,'SELECT id,data FROM records WHERE kind=?');return {bind(kind){assert.ok(['settings','plan'].includes(kind));return {async all(){return {results:[]}}}}}}};
@@ -59,7 +59,7 @@ test('actual service public routes work against synthetic lesson metadata and a 
    const course=await serve(new Request(root+'/courses?lang='+locale),db,null);assert.equal(course.status,200);assert.match(await course.text(),/academy-pathways/);
    const practice=await serve(new Request(root+'/practice?lang='+locale),noDB,null);assert.equal(practice.status,200);assert.equal(practice.headers.get('Cache-Control'),'private, no-store');assert.match(await practice.text(),/data-practice/);
   }
-  for(const name of ['ecosystem.css','practice.js','theme.js']){
+  for(const name of ['ecosystem.css','academy-redesign.css','practice.js','theme.js','academy-icon.svg']){
    const result=await serve(new Request(root+'/'+name),noDB,null);assert.equal(result.status,200);assert.ok((await result.text()).length>100);
   }
   const post=await serve(new Request(root+'/practice',{method:'POST'}),noDB,null);assert.equal(post.status,405);

@@ -2,7 +2,8 @@ import http from 'node:http'
 import {auth,identity,setupOwner,revokeOtherSessions,changePassword,recovery,totpSettings} from './auth.mjs'
 import {openDatabase,adapter} from './database.mjs'
 import {serve} from './service.mjs'
-import {languageResponse} from './i18n.mjs'
+import {languageResponse,localeOf} from './i18n.mjs'
+import {decorateAcademyDocument} from './academy-design.mjs'
 const env=process.env
 const origin=new URL(env.PUBLIC_URL).origin
 if(!origin.startsWith('https://')||![origin,origin+'/'].includes(env.PUBLIC_URL))throw Error('Set PUBLIC_URL=https://your-domain without a path')
@@ -64,8 +65,13 @@ async function boot(){
  headers['content-security-policy']=input.url.split('?')[0]==='/worker.js'?
  "default-src 'none'; script-src https://cdn.jsdelivr.net 'unsafe-eval' 'wasm-unsafe-eval'; connect-src https://cdn.jsdelivr.net":
  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'"
- if(!['/','/robots.txt','/sitemap.xml','/hero.svg','/courses','/about'].includes(input.url.split('?')[0]))headers['x-robots-tag']='noindex'
- const bytes=Buffer.from(await r.arrayBuffer())
+ if(!['/','/robots.txt','/sitemap.xml','/hero.svg','/courses','/about','/practice'].includes(input.url.split('?')[0]))headers['x-robots-tag']='noindex'
+ let bytes=Buffer.from(await r.arrayBuffer())
+ if((headers['content-type']||'').startsWith('text/html')){
+  const path=input.url.split('?')[0]
+  const locale=localeOf(new Request(new URL(input.url,origin),{headers:{cookie:input.headers.cookie||''}}))
+  bytes=Buffer.from(decorateAcademyDocument(bytes.toString('utf8'),path,{locale,status:r.status}))
+ }
  res.writeHead(r.status,headers);res.end(input.method==='HEAD'?undefined:bytes)
  }catch(e){console.error('Request failed:',e.code||e.name);res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}
  })
