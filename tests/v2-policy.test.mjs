@@ -85,7 +85,7 @@ test('actual owner-only service route works against a strictly read-only synthet
  const dir=await mkdtemp(join(tmpdir(),'academy-v2-route-'));
  try{
   await mkdir(join(dir,'v2'));
-  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
   const executed=[];
@@ -113,6 +113,7 @@ test('actual owner-only service route works against a strictly read-only synthet
   const allowed=await serve(new Request(origin+'/admin/v2/access?lang=en'),db,owner);assert.equal(allowed.status,200);assert.match(await allowed.text(),/Access and plan control/);
   const api=await serve(new Request(origin+'/api/admin/v2/access'),db,owner);assert.equal(api.status,200);assert.equal((await api.json()).enabled,false);
   const post=await serve(new Request(origin+'/api/admin/v2/access',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{"enabled":true}'}),db,owner);assert.equal(post.status,405);
+  const deniedWrite=await serve(new Request(origin+'/api/admin/v2/access/draft',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'}),db,student);assert.equal(deniedWrite.status,403);
   assert.ok(executed.every(sql=>sql.startsWith('SELECT ')));
  }finally{await rm(dir,{recursive:true,force:true})}
 });
