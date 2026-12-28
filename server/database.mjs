@@ -80,6 +80,8 @@ export async function openDatabase(url,bootstrap){
  const role=(await pool.query('SELECT rolsuper,rolcreaterole,rolbypassrls FROM pg_roles WHERE rolname=current_user')).rows[0]
  if(role.rolsuper||role.rolcreaterole||role.rolbypassrls)throw Error('Use a dedicated non-admin database login')
  const n=await migrate(pool)
+ const gate=(await pool.query("SELECT enabled FROM academy.v2_access_config WHERE singleton")).rows[0];
+ if(gate?.enabled!==false)throw Error("Academy 2.0 is active; legacy compatibility bridge cannot start. Use the V2 runtime rollback control.")
  console.log('PostgreSQL schema ready, migrations:',n)
  return pool
  }catch(e){await pool.end();throw e}

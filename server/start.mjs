@@ -22,6 +22,8 @@ async function boot(){
  delete env.DB_BOOTSTRAP_URL;delete env.ADMIN_PASSWORD;delete env.COURSE_KEY;delete env.DATABASE_URL
  const db=adapter(pool)
  async function route(input){
+ const gate=(await pool.query('SELECT enabled FROM academy.v2_access_config WHERE singleton')).rows[0];
+ if(gate?.enabled!==false)return new Response('Academy 2.0 runtime active; legacy rollback refused',{status:503});
  if(!['GET','POST','HEAD'].includes(input.method))return new Response('',{status:405})
  if(!input.url.startsWith('/')||input.url.startsWith('//'))return new Response('',{status:400})
  const url=new URL(input.url,origin)
