@@ -1,3 +1,4 @@
+import {readAdminProduct,adminSections} from '../server/product/admin-intelligence.mjs';
 import {recordChallengePractice,dailyChallenge,ownChallengeStatus} from '../server/product/challenges.mjs';
 import assert from 'node:assert/strict';import {openDatabase,adapter} from '../server/database.mjs';import {serve} from '../server/service.mjs';import {ownIDEWorkspace,saveIDEWorkspace} from '../server/product/ide-storage.mjs';
 const url=process.env.TEST_DATABASE_URL;if(!url||new URL(url).pathname!=='/academy_test_ide')throw Error('Refusing non-isolated Academy IDE database');
@@ -22,5 +23,16 @@ try{
  const restored=await saveIDEWorkspace(db,ctx(a),{revision:7,files:(await ownIDEWorkspace(db,ctx(a),'3')).files});assert.equal(restored.revision,8);
  await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[a]);await assert.rejects(ownIDEWorkspace(db,ctx(a)),/ACCOUNT_UNAVAILABLE/);
  assert.equal((await ownIDEWorkspace(db,ctx(b))).revision,0);
+ const owner='test-product-owner';await pool.query('INSERT INTO users(id,email,joined) VALUES($1,$2,$3)',[owner,owner+'@example.invalid',now]);await pool.query("INSERT INTO records(kind,id,data) VALUES('owner','primary',$1)",[JSON.stringify({uid:owner})]);
+ const ownerIdentity={userId:owner,email:owner+'@example.invalid'};
+ for(const section of adminSections){
+  assert.equal((await request('/admin/product/'+section,null)).status,302);
+  assert.equal((await request('/admin/product/'+section,{userId:b,email:b+'@example.invalid'})).status,403);
+  const response=await request('/admin/product/'+section+'?lang=en',ownerIdentity);assert.equal(response.status,200);assert.match(await response.text(),new RegExp('data-owner-product="'+section+'"'));
+ }
+ const overview=await readAdminProduct(db,owner,{section:'overview',day,now,course:{parts:[]}});assert.equal(overview.students,2);assert.equal(overview.learners,1);
+ const labs=await readAdminProduct(db,owner,{section:'lab',day,now,course:{parts:[]}});assert.equal(labs.workspaces,1);assert.equal(labs.versions,5);assert.doesNotMatch(JSON.stringify(labs),/VERSION3/);
+ await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[owner]);assert.equal((await request('/admin/product/overview',ownerIdentity)).status,403);
+ console.log('ACADEMY_PRODUCT_OWNER_REAL_POSTGRES_ROUTES_AGGREGATES_OK');
  console.log('ACADEMY_IDE_REAL_POSTGRES_ISOLATION_HISTORY_LEASE_OK');
 }finally{await pool.end()}

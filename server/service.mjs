@@ -1,3 +1,5 @@
+import {adminSections,readAdminProduct} from './product/admin-intelligence.mjs';
+import {renderAdminProduct,adminProductCSS,adminTitles} from './product/admin-intelligence-ui.mjs';
 import {ownChallengeStatus,recordChallengePractice,renderDailyChallenge,challengeCSS,challengeScript} from './product/challenges.mjs';
 import {renderLessonStudio,lessonStudioCSS,lessonStudioScript} from './product/lesson-studio.mjs';
 import {ownIDEWorkspace,saveIDEWorkspace} from './product/ide-storage.mjs';
@@ -207,6 +209,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-icon.svg')return send(harrabBrandSvg,'image/svg+xml')
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
+ if(path==='academy-product-admin.css')return send(adminProductCSS,'text/css')
  if(path==='academy-product-dashboard.css')return send(productDashboardCSS,'text/css')
  if(path==='academy-career.css')return send(careerCSS,'text/css')
  if(path==='academy-ide.css')return send(ideCSS,'text/css')
@@ -288,7 +291,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  verifiedOwner=admin
@@ -454,6 +457,20 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
   return send(head+'<title>Academy 2.0 | Curriculum studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumOverview({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);if(e?.code==='23505')return send(JSON.stringify({success:false,error:'DUPLICATE_SOURCE_LESSON'}),'application/json',409);throw e}
+ }
+ if(path.startsWith('admin/product/')){
+  const section=path.slice('admin/product/'.length);
+  if(!adminSections.includes(section))fail('Not found',404);
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(post)fail('Method not allowed',405);
+  if([...url.searchParams.keys()].some(k=>!['lang',...(section==='localization'?['page']:[])].includes(k)||url.searchParams.getAll(k).length!==1))fail('INVALID_QUERY',400);
+  const pageText=url.searchParams.get('page')||'1';
+  if(!/^[1-9][0-9]{0,3}$/.test(pageText))fail('INVALID_PAGE',400);
+  try{
+   const snapshot=await readAdminProduct(db,id,{section,day,now,course:C,page:Number(pageText)});
+   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+   return send(head+'<title>'+adminTitles[section][locale==='en'?0:1]+' | Academy</title><link rel="stylesheet" href="/academy-product-dashboard.css"><link rel="stylesheet" href="/academy-product-admin.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderAdminProduct(section,snapshot,locale)+'</main></body></html>');
+  }catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
  }
  if(['admin/v2/overview','api/admin/v2/overview','admin/v2/students','api/admin/v2/students','admin/v2/student','api/admin/v2/student','api/admin/v2/enrollment-review'].includes(path)){
  if(!admin)fail('للإدارة فقط',403)
