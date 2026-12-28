@@ -9,7 +9,7 @@ const profile=(plan=null,revision=0)=>({...defaultDraft(plan),revision,tracks:['
 const request=(p=profile())=>({profile:p,reason:'Owner-approved draft review'});
 function dbFixture({enabled=false,failAudit=false,published=false}={}){
  let state={profiles:{free:{revision:0,published}},features:{free:{}},tracks:{free:[]},audit:[]};
- const plans=new Set(['paid-1']);
+ const plans=new Set(['paid-1']);const nativePlans=new Map([['v2-11111111-1111-4111-8111-111111111111',{id:'v2-11111111-1111-4111-8111-111111111111',archived:false}],['v2-22222222-2222-4222-8222-222222222222',{id:'v2-22222222-2222-4222-8222-222222222222',archived:true}]]);
  let transactions=0;
  return {snapshot:()=>structuredClone(state),count:()=>transactions,async withTransaction(fn){
   transactions++;const working=structuredClone(state);
@@ -18,15 +18,16 @@ function dbFixture({enabled=false,failAudit=false,published=false}={}){
    if(sql.startsWith('SELECT data FROM records'))return {data:'{"uid":"owner"}'};
    if(sql.startsWith('SELECT id,blocked'))return {id:args[0],blocked:0};
    if(sql.startsWith("SELECT id FROM records"))return plans.has(args[0])?{id:args[0]}:undefined;
+   if(sql.startsWith('SELECT id,archived FROM v2_plan_drafts'))return nativePlans.get(args[0]);
    if(sql.startsWith('SELECT revision,published'))return working.profiles[args[0]];
    if(sql.startsWith('UPDATE v2_entitlement_profiles')){
     const [revision,allTracks,dailyMinutes,monthlyMinutes,examAttempts,key,prior]=args;
     assert.equal(working.profiles[key].revision,prior);
-    working.profiles[key]={revision,published:false,allTracks,dailyMinutes,monthlyMinutes,examAttempts};return {revision};
+    working.profiles[key]={...working.profiles[key],revision,published:false,allTracks,dailyMinutes,monthlyMinutes,examAttempts};return {revision};
    }
    if(sql.startsWith('INSERT INTO v2_entitlement_profiles')){
-    const [key,plan,revision,allTracks,dailyMinutes,monthlyMinutes,examAttempts]=args;
-    assert.ok(plans.has(plan));working.profiles[key]={revision,published:false,allTracks,dailyMinutes,monthlyMinutes,examAttempts};return {revision};
+    const [key,plan,native,revision,allTracks,dailyMinutes,monthlyMinutes,examAttempts]=args;
+    assert.ok(plans.has(plan)||nativePlans.has(native));working.profiles[key]={revision,published:false,allTracks,dailyMinutes,monthlyMinutes,examAttempts,plan_id:plan,draft_plan_id:native};return {revision};
    }
    throw Error('unexpected first');
   },async run(){
@@ -76,4 +77,12 @@ test('client script uses same-origin draft route only, not publish or activate',
  assert.match(draftEditorScript,/published:false/);
  assert.match(draftEditorScript,/credentials:'same-origin'/);
  assert.doesNotMatch(draftEditorScript,/localStorage|XMLHttpRequest|\/activate|\/publish/);
+});
+
+test('native commercial drafts link independently of legacy plans, archived drafts deny policy editing',async()=>{
+ const db=dbFixture(),id='v2-11111111-1111-4111-8111-111111111111';
+ assert.equal((await saveDraftPolicy(db,'owner',request(profile(id)),tracks)).key,'plan:'+id);
+ assert.equal(db.snapshot().profiles['plan:'+id].draft_plan_id,id);
+ assert.equal(db.snapshot().profiles['plan:'+id].plan_id,null);
+ await assert.rejects(saveDraftPolicy(db,'owner',request(profile('v2-22222222-2222-4222-8222-222222222222')),tracks),code(409,'ARCHIVED_PLAN'));
 });

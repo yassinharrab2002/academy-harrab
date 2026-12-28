@@ -7,9 +7,24 @@ CREATE TABLE v2_access_config (
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 INSERT INTO v2_access_config(singleton) VALUES(true);
+-- Commercial plan drafts are separate from legacy records and cannot be assigned to users.
+CREATE TABLE v2_plan_drafts (
+ id text PRIMARY KEY CHECK(id ~ '^v2-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'),
+ name text NOT NULL CHECK(length(btrim(name)) BETWEEN 1 AND 80),
+ description text NOT NULL CHECK(length(description)<=400),
+ currency text NOT NULL CHECK(currency IN ('MAD','USD','EUR','SAR')),
+ price_minor integer NOT NULL CHECK(price_minor BETWEEN 0 AND 1000000000),
+ duration_days integer NOT NULL CHECK(duration_days BETWEEN 1 AND 3650),
+ archived boolean NOT NULL DEFAULT false,
+ revision bigint NOT NULL CHECK(revision>=1),
+ created_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE v2_entitlement_profiles (
  profile_key text PRIMARY KEY,
  plan_id text,
+ draft_plan_id text REFERENCES v2_plan_drafts(id) ON DELETE RESTRICT,
  record_kind text GENERATED ALWAYS AS (CASE WHEN plan_id IS NULL THEN NULL::text ELSE 'plan'::text END) STORED,
  revision bigint NOT NULL DEFAULT 0 CHECK(revision >= 0),
  published boolean NOT NULL DEFAULT false,
@@ -19,8 +34,13 @@ CREATE TABLE v2_entitlement_profiles (
  exam_attempts integer CHECK(exam_attempts BETWEEN 0 AND 1000),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  CHECK(daily_minutes IS NULL OR monthly_minutes IS NULL OR monthly_minutes >= daily_minutes),
- CHECK((profile_key='free' AND plan_id IS NULL) OR (plan_id IS NOT NULL AND plan_id ~ '^[A-Za-z0-9_-]{1,90}$' AND profile_key='plan:'||plan_id)),
+ CHECK(CASE
+  WHEN plan_id IS NULL AND draft_plan_id IS NULL THEN profile_key='free'
+  WHEN plan_id IS NOT NULL AND draft_plan_id IS NULL THEN plan_id ~ '^[A-Za-z0-9_-]{1,90}$' AND profile_key='plan:'||plan_id
+  WHEN plan_id IS NULL AND draft_plan_id IS NOT NULL THEN profile_key='plan:'||draft_plan_id
+  ELSE false END),
  UNIQUE(plan_id),
+ UNIQUE(draft_plan_id),
  FOREIGN KEY(record_kind,plan_id) REFERENCES records(kind,id) ON DELETE RESTRICT
 );
 -- No profile is published or seeded with grants; free profile starts closed.
@@ -53,7 +73,7 @@ CREATE TABLE v2_user_restrictions (
 CREATE TABLE v2_policy_audit (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
- action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate')),
+ action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore')),
  target text NOT NULL CHECK(length(target) BETWEEN 1 AND 130),
  prior_revision bigint NOT NULL CHECK(prior_revision>=0),
  next_revision bigint NOT NULL CHECK(next_revision>prior_revision),

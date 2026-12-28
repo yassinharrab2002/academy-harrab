@@ -1,16 +1,18 @@
 import {FEATURE_CATALOG,FEATURE_KEYS,defaultDraft,normalizeProfile} from './entitlements.mjs';
+import {listCommercialDrafts} from './commercial-plans.mjs';
 const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 export async function readAccessFoundation(db,legacyPlans,tracks=[]){
  const cfg=await db.prepare('SELECT enabled,revision FROM v2_access_config WHERE singleton').first();
  if(!cfg||typeof cfg.enabled!=='boolean')throw new Error('ACADEMY_V2_CONFIG_MISSING');
- const {results:profiles}=await db.prepare(`SELECT p.profile_key,p.plan_id,p.revision,p.published,p.all_tracks,p.daily_minutes,p.monthly_minutes,p.exam_attempts, count(r.feature_key) FILTER (WHERE r.enabled)::int enabled_features FROM v2_entitlement_profiles p LEFT JOIN v2_feature_rules r USING(profile_key) GROUP BY p.profile_key ORDER BY p.profile_key`).all();
+ const {results:profiles}=await db.prepare(`SELECT p.profile_key,p.plan_id,p.draft_plan_id,p.revision,p.published,p.all_tracks,p.daily_minutes,p.monthly_minutes,p.exam_attempts, count(r.feature_key) FILTER (WHERE r.enabled)::int enabled_features FROM v2_entitlement_profiles p LEFT JOIN v2_feature_rules r USING(profile_key) GROUP BY p.profile_key ORDER BY p.profile_key`).all();
  const {results:features}=await db.prepare('SELECT profile_key,feature_key,enabled FROM v2_feature_rules ORDER BY profile_key,feature_key').all();
  const {results:trackRules}=await db.prepare('SELECT profile_key,track_id FROM v2_track_rules ORDER BY profile_key,track_id').all();
  const model=profiles.map(row=>{
   const p=normalizeProfile({key:row.profile_key,revision:Number(row.revision),published:row.published,allTracks:row.all_tracks,tracks:trackRules.filter(r=>r.profile_key===row.profile_key).map(r=>r.track_id),features:Object.fromEntries(FEATURE_KEYS.map(key=>[key,features.some(r=>r.profile_key===row.profile_key&&r.feature_key===key&&r.enabled===true)])),limits:{dailyMinutes:row.daily_minutes,monthlyMinutes:row.monthly_minutes,examAttempts:row.exam_attempts}});
   return {...row,policy:p};
  });
- return {enabled:cfg.enabled,revision:cfg.revision,profiles:model,features:FEATURE_CATALOG,tracks,legacyPlans:legacyPlans.map(plan=>({id:plan.id,name:plan.name,active:plan.active===true}))};
+ const commercialPlans=await listCommercialDrafts(db);
+ return {enabled:cfg.enabled,revision:cfg.revision,profiles:model,features:FEATURE_CATALOG,tracks,commercialPlans,legacyPlans:legacyPlans.map(plan=>({id:plan.id,name:plan.name,active:plan.active===true}))};
 }
 function profileForm(p,title,tracks,locale){
  const ar=locale!=='en',t=(en,a)=>ar?a:en;
@@ -22,8 +24,8 @@ export function renderAccessFoundationBody(state,locale){
  const ar=locale!=='en',t=(en,a)=>ar?a:en;
  const status=state.enabled?t('V2 activation requires separate review','التفعيل يتطلب مراجعة مستقلة'):t('Legacy authorization remains active','الولوج الحالي مستمر');
  const free=state.profiles.find(p=>p.profile_key==='free');
- const candidates=[{policy:free?.policy??defaultDraft(),name:t('Free-account profile','ملف الحساب المجاني')},...state.legacyPlans.map(plan=>({name:plan.name+(plan.active?'':' · '+t('Inactive','غير مفعّلة')),policy:state.profiles.find(p=>p.plan_id===plan.id)?.policy??defaultDraft(plan.id)}))];
- return '<section class="academyBanner"><div class="tag">Academy 2.0 · OWNER CONSOLE</div><h1>'+t('Access and plan control','التحكم في الولوج والخطط')+'</h1><p>'+esc(status)+'</p></section><section><h2>'+t('Entitlement profiles','ملفات الصلاحيات')+'</h2><p>'+t('Edit draft policies here. Existing subscriptions remain unchanged; publishing and activation are separate work.','عدّل المسودات هنا. الاشتراكات الحالية لم تتغير؛ النشر والتفعيل عمل مستقل.')+'</p>'+(state.enabled?'<p role="alert">'+t('Draft updates blocked pending review.','تعديل المسودات موقوف حتى المراجعة.')+'</p>':candidates.map(x=>x.policy.published?'<article><h3>'+esc(x.name)+'</h3><p>'+t('Published profile: editing is blocked.','ملف منشور: التعديل موقوف.')+'</p></article>':profileForm(x.policy,x.name,state.tracks,locale)).join(''))+'</section><section><h2>'+t('Feature catalogue','دليل الميزات')+'</h2><div class="grid">'+state.features.map(f=>'<article><h3>'+esc(f[ar?'ar':'en'])+'</h3><code dir="ltr">'+esc(f.key)+'</code></article>').join('')+'</div></section>';
+ const candidates=[{policy:free?.policy??defaultDraft(),name:t('Free-account profile','ملف الحساب المجاني')},...state.legacyPlans.map(plan=>({name:plan.name+(plan.active?'':' · '+t('Inactive','غير مفعّلة')),policy:state.profiles.find(p=>p.plan_id===plan.id)?.policy??defaultDraft(plan.id)})),...state.commercialPlans.filter(p=>!p.archived).map(plan=>({name:plan.name+' · '+t('Academy 2.0 draft','مسودة Academy 2.0'),policy:state.profiles.find(p=>p.draft_plan_id===plan.id)?.policy??defaultDraft(plan.id)}))];
+ return '<section class="academyBanner"><div class="tag">Academy 2.0 · OWNER CONSOLE</div><h1>'+t('Access and plan control','التحكم في الولوج والخطط')+'</h1><p>'+esc(status)+'</p><a class="btn" href="/admin/v2/plans">'+t('Create and manage plan drafts','إنشاء وإدارة مسودات الخطط')+'</a></section><section><h2>'+t('Entitlement profiles','ملفات الصلاحيات')+'</h2><p>'+t('Edit draft policies here. Existing subscriptions remain unchanged; publishing and activation are separate work.','عدّل المسودات هنا. الاشتراكات الحالية لم تتغير؛ النشر والتفعيل عمل مستقل.')+'</p>'+(state.enabled?'<p role="alert">'+t('Draft updates blocked pending review.','تعديل المسودات موقوف حتى المراجعة.')+'</p>':candidates.map(x=>x.policy.published?'<article><h3>'+esc(x.name)+'</h3><p>'+t('Published profile: editing is blocked.','ملف منشور: التعديل موقوف.')+'</p></article>':profileForm(x.policy,x.name,state.tracks,locale)).join(''))+'</section><section><h2>'+t('Feature catalogue','دليل الميزات')+'</h2><div class="grid">'+state.features.map(f=>'<article><h3>'+esc(f[ar?'ar':'en'])+'</h3><code dir="ltr">'+esc(f.key)+'</code></article>').join('')+'</div></section>';
 }
 export const draftEditorScript=`document.querySelectorAll('[data-a2-draft]').forEach(form=>{
  const button=form.querySelector('button[type=submit]'),status=form.querySelector('[data-a2-status]'),all=form.elements.allTracks;

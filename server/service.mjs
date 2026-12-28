@@ -1,6 +1,8 @@
 import {localeOf} from './i18n.mjs'
 import {readAccessFoundation,renderAccessFoundationBody,draftEditorScript} from './v2/admin-access.mjs'
 import {curriculumTrackChoices,saveDraftPolicy,DraftPolicyError} from './v2/draft-policy.mjs'
+import {saveCommercialDraft,listCommercialDrafts} from './v2/commercial-plans.mjs'
+import {renderCommercialPlans,commercialEditorScript} from './v2/commercial-ui.mjs'
 import {harrabBrandSvg,academyBrand,workspaceMenu,renderHomeBody,renderPublicBody,decorateAcademyDocument,academyRedesignCSS} from './academy-design.mjs'
 import {ecosystemBar,ecosystemFooter,academyPathways,academyTechnology,academyPlatformCards,localPractice,practiceScript,academyEcosystemCSS} from './ecosystem-ui.mjs'
 import {randomBytes} from 'node:crypto'
@@ -161,6 +163,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-icon.svg')return send(harrabBrandSvg,'image/svg+xml')
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
+ if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-sw.js')return send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate'||e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>new Response('<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Academy Harrab</title><h1>لا يوجد اتصال بالإنترنت</h1><p>أعد الاتصال لمتابعة التعلم بأمان.</p><a href=\"/\">إعادة المحاولة</a></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})))});",'text/javascript')
  if(path==='pwa.js')return send("if('serviceWorker' in navigator&&window.isSecureContext)window.addEventListener('load',()=>navigator.serviceWorker.register('/academy-sw.js').catch(()=>{}));",'text/javascript')
  if(path==='study-goal.js')return send("document.getElementById('studyGoal')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,b=form.querySelector('button'),status=document.getElementById('goalStatus');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/activity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'goal',item:'weekly',value:document.getElementById('goalMinutes').value})});if(!r.ok)throw Error();location.reload()}catch{status.textContent='تعذر حفظ الهدف';b.disabled=false}})",'text/javascript')
@@ -193,7 +196,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
@@ -213,6 +216,20 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(path==='admin/v2/plans'||path==='api/admin/v2/plans'){
+ if(!admin)fail('للإدارة فقط',403)
+ if(post){
+ if(path!=='api/admin/v2/plans')fail('طريقة غير مقبولة',405)
+ try{return json({success:true,data:await saveCommercialDraft(db,id,body)})}
+ catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ const state=await q('SELECT enabled FROM v2_access_config WHERE singleton').first()
+ if(!state||typeof state.enabled!=='boolean')fail('التحكم غير متاح',503)
+ const snapshot={enabled:state.enabled,drafts:await listCommercialDrafts(db),legacy:plans.map(p=>({id:p.id,name:p.name,price:p.price,currency:p.currency,days:p.days,active:p.active===true}))}
+ if(path==='api/admin/v2/plans')return json(snapshot)
+ const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ return send(head+'<title>Academy 2.0 | Plans</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCommercialPlans(snapshot,locale)+'</main><script src="/academy-v2-plans.js" defer></script></body></html>')
  }
  if(path==='api/admin/v2/access/draft'){
  if(!admin)fail('للإدارة فقط',403)

@@ -35,11 +35,17 @@ export async function saveDraftPolicy(db,actorUid,input,trackChoices){
   if(!actor||actor.blocked!==0)reject('OWNER_REQUIRED',403);
   const plan=p.key==='free'?null:p.key.slice(5);
   if(profileKeyFor(plan)!==p.key)reject('INVALID_PROFILE');
+  let legacyPlan=null,draftPlan=null;
   if(plan!==null){
-   const row=await tx.prepare("SELECT id FROM records WHERE kind='plan' AND id=? FOR SHARE").bind(plan).first();
-   if(!row)reject('UNKNOWN_PLAN',404);
+   const legacy=await tx.prepare("SELECT id FROM records WHERE kind='plan' AND id=? FOR SHARE").bind(plan).first();
+   const native=await tx.prepare("SELECT id,archived FROM v2_plan_drafts WHERE id=? FOR SHARE").bind(plan).first();
+   if(legacy&&native)reject('PLAN_ID_CONFLICT',409);
+   if(!legacy&&!native)reject('UNKNOWN_PLAN',404);
+   if(native&&native.archived!==false)reject('ARCHIVED_PLAN',409);
+   legacyPlan=legacy?plan:null;draftPlan=native?plan:null;
   }
-  const existing=await tx.prepare('SELECT revision,published FROM v2_entitlement_profiles WHERE profile_key=? FOR UPDATE').bind(p.key).first();
+  const existing=await tx.prepare('SELECT revision,published,plan_id,draft_plan_id FROM v2_entitlement_profiles WHERE profile_key=? FOR UPDATE').bind(p.key).first();
+  if(existing&&((existing.plan_id??null)!==legacyPlan||(existing.draft_plan_id??null)!==draftPlan))reject('PLAN_LINK_MISMATCH',409);
   if(existing?.published===true)reject('PUBLISHED_PROFILE_IMMUTABLE',409);
   const prior=existing?Number(existing.revision):0;
   if(!Number.isSafeInteger(prior)||prior<0||prior!==p.revision)reject('STALE_REVISION',409);
@@ -48,7 +54,7 @@ export async function saveDraftPolicy(db,actorUid,input,trackChoices){
   if(existing){
    result=await tx.prepare('UPDATE v2_entitlement_profiles SET revision=?,all_tracks=?,daily_minutes=?,monthly_minutes=?,exam_attempts=?,updated_at=clock_timestamp() WHERE profile_key=? AND revision=? AND published=false RETURNING revision').bind(next,p.allTracks,dailyMinutes,monthlyMinutes,examAttempts,p.key,prior).first();
   }else{
-   result=await tx.prepare('INSERT INTO v2_entitlement_profiles(profile_key,plan_id,revision,all_tracks,daily_minutes,monthly_minutes,exam_attempts) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING revision').bind(p.key,plan,next,p.allTracks,dailyMinutes,monthlyMinutes,examAttempts).first();
+   result=await tx.prepare('INSERT INTO v2_entitlement_profiles(profile_key,plan_id,draft_plan_id,revision,all_tracks,daily_minutes,monthly_minutes,exam_attempts) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING revision').bind(p.key,legacyPlan,draftPlan,next,p.allTracks,dailyMinutes,monthlyMinutes,examAttempts).first();
   }
   if(Number(result?.revision)!==next)reject('STALE_REVISION',409);
   await tx.prepare('DELETE FROM v2_feature_rules WHERE profile_key=?').bind(p.key).run();

@@ -1,0 +1,28 @@
+import {COMMERCIAL_CURRENCIES,priceDecimalFromMinor} from './commercial-plans.mjs';
+const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const minMax=(label,name,value,min,max)=>'<label>'+label+'<input type="number" name="'+name+'" required min="'+min+'" max="'+max+'" step="1" value="'+esc(value)+'"></label>';
+function editFields(plan,t){
+ const currency=plan?.currency||'MAD';
+ return '<div class="grid"><label>'+t('Plan name','اسم الخطة')+'<input name="name" required maxlength="80" value="'+esc(plan?.name??'')+'"></label><label>'+t('Currency','العملة')+'<select name="currency">'+COMMERCIAL_CURRENCIES.map(x=>'<option'+(x===currency?' selected':'')+'>'+x+'</option>').join('')+'</select></label><label>'+t('Price (exact decimal)','السعر بدقة عشرية')+'<input name="price" type="text" inputmode="decimal" required maxlength="12" pattern="[0-9]+([.][0-9]{1,2})?" value="'+esc(plan?priceDecimalFromMinor(plan.price_minor):'')+'"></label>'+minMax(t('Duration in days','المدة بالأيام'),'durationDays',plan?.duration_days??'',1,3650)+'</div><label>'+t('Description','الوصف')+'<textarea name="description" maxlength="400">'+esc(plan?.description??'')+'</textarea></label>';
+}
+const reasonField=t=>'<label>'+t('Audit reason','سبب التغيير في السجل')+'<input name="reason" minlength="3" maxlength="240" required></label>';
+const form=(action,plan,t)=>'<form action="/api/admin/v2/plans" method="post" data-commercial-plan data-action="'+action+'"'+(plan?' data-id="'+esc(plan.id)+'" data-revision="'+esc(plan.revision)+'"':'')+'>'+(['create','update'].includes(action)?editFields(plan,t):'<p>'+t('This changes only the development draft; no active subscription is changed.','هذا يغيّر المسودة فقط، ولا يؤثر على اشتراك نشط.')+'</p>')+reasonField(t)+'<button class="btn primary" type="submit">'+({create:t('Create draft','إنشاء مسودة'),update:t('Save draft','حفظ المسودة'),archive:t('Archive draft','أرشفة المسودة'),restore:t('Restore draft','استعادة المسودة')}[action])+'</button><p role="status" data-commercial-status></p></form>';
+export function renderCommercialPlans({enabled,drafts,legacy},locale='ar'){
+ const ar=locale!=='en',t=(en,a)=>ar?a:en;
+ return '<section class="academyBanner"><div class="tag">Academy 2.0 · OWNER CONSOLE</div><h1>'+t('Plans and pricing','الخطط والأسعار')+'</h1><p>'+t('Configure draft plans, precise prices, duration and currency. Existing subscription and payment behavior is untouched.','عدّل مسودات الخطط والأسعار والمدة والعملة. لا يتغير الاشتراك أو الدفع الحالي.')+'</p><a class="btn" href="/admin/v2/access">'+t('Feature and track policies','صلاحيات الميزات والمسارات')+'</a></section>'+(!enabled?'<section><h2>'+t('Create new plan draft','إنشاء مسودة خطة جديدة')+'</h2><article>'+form('create',null,t)+'</article></section>':'<p role="alert">'+t('Draft editing is blocked while activation is enabled.','تحرير المسودات موقوف عند تفعيل النظام.')+'</p>')+'<section><h2>'+t('Academy 2.0 catalogue drafts','مسودات كتالوج Academy 2.0')+'</h2>'+(drafts.length?drafts.map(p=>'<details class="academyPathCard"><summary><strong>'+esc(p.name)+'</strong> · '+esc(priceDecimalFromMinor(p.price_minor))+' '+esc(p.currency)+' / '+esc(p.duration_days)+' '+t('days','يوم')+' · '+(p.archived?t('Archived','مؤرشفة'):t('Draft','مسودة'))+'</summary><p>'+esc(p.description)+'</p><p>'+t('Revision','الإصدار')+': '+esc(p.revision)+'</p>'+(!enabled?(p.archived?form('restore',p,t):form('update',p,t)+'<hr>'+form('archive',p,t)):'')+'</details>').join(''):'<p>'+t('No new plan drafts yet. The owner decides every price.','لا توجد مسودات خطط جديدة. المالك يحدد جميع الأسعار.')+'</p>')+'</section><section><h2>'+t('Existing production plans — preserved','الخطط الحالية — محفوظة')+'</h2><div class="grid">'+(legacy.length?legacy.map(p=>'<article class="hc-academy-card"><h3>'+esc(p.name)+'</h3><p>'+esc(p.price)+' '+esc(p.currency)+' / '+esc(p.days)+' '+t('days','يوم')+'</p><p>'+(p.active?t('Active','مفعّلة'):t('Inactive','غير مفعّلة'))+'</p><p>'+t('Read-only legacy record.','السجل القديم للقراءة فقط.')+'</p></article>').join(''):'<p>'+t('No legacy paid plans.','لا توجد خطط مدفوعة قديمة.')+'</p>')+'</div></section>';
+}
+export const commercialEditorScript=`document.querySelectorAll('[data-commercial-plan]').forEach(form=>{
+ const button=form.querySelector('button[type=submit]'),status=form.querySelector('[data-commercial-status]');
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(button.disabled||!form.reportValidity())return;
+  const action=form.dataset.action,body={action,reason:form.elements.reason.value};
+  if(action!=='create'){body.id=form.dataset.id;body.revision=Number(form.dataset.revision)}
+  if(action==='create'||action==='update'){body.name=form.elements.name.value;body.description=form.elements.description.value;body.currency=form.elements.currency.value;body.price=form.elements.price.value;body.durationDays=Number(form.elements.durationDays.value)}
+  button.disabled=true;status.textContent='';
+  try{const r=await fetch('/api/admin/v2/plans',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const result=await r.json();
+   if(!r.ok||result.success!==true||result.data?.activated!==false)throw Error('unconfirmed');
+   status.textContent=document.documentElement.lang==='en'?'Draft saved. No subscription changed.':'حُفظت المسودة دون تغيير اشتراك نشط.';
+   location.reload();
+  }catch{status.textContent=document.documentElement.lang==='en'?'Not confirmed. Refresh before retrying.':'لم يتأكد الحفظ. حدّث الصفحة قبل إعادة المحاولة.';button.disabled=false}
+ });
+});`;

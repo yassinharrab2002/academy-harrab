@@ -58,6 +58,23 @@ assert.equal((await pool.query("SELECT count(*) n FROM v2_policy_audit")).rows[0
 assert.equal((await pool.query("SELECT count(*) n FROM v2_feature_rules WHERE profile_key='free' AND enabled")).rows[0].n,1)
 assert.equal((await pool.query('SELECT enabled FROM v2_access_config WHERE singleton')).rows[0].enabled,false)
 console.log('ACADEMY_V2_DRAFT_OWNER_AUDIT_OK')
+const legacyPlanCount=(await pool.query("SELECT count(*) n FROM records WHERE kind='plan'")).rows[0].n
+const commercialInput={action:'create',reason:'Owner commercial draft',name:'Example 2.0',description:'Test only',currency:'MAD',price:'39.90',durationDays:30}
+await call('api/admin/v2/plans','s',commercialInput,403)
+const commercial=(await call('api/admin/v2/plans','o',commercialInput)).data
+assert.equal(commercial.revision,1);assert.equal(commercial.activated,false)
+assert.equal((await pool.query("SELECT price_minor FROM v2_plan_drafts WHERE id=$1",[commercial.id])).rows[0].price_minor,3990)
+const newPolicy={...v2draft,profile:{...v2draft.profile,key:'plan:'+commercial.id,revision:0}}
+assert.equal((await call('api/admin/v2/access/draft','o',newPolicy)).data.revision,1)
+const linked=(await pool.query("SELECT plan_id,draft_plan_id,published FROM v2_entitlement_profiles WHERE profile_key=$1",['plan:'+commercial.id])).rows[0]
+assert.deepEqual(linked,{plan_id:null,draft_plan_id:commercial.id,published:false})
+await call('api/admin/v2/plans','o',{action:'archive',id:commercial.id,revision:1,reason:'Archive test'})
+await call('api/admin/v2/access/draft','o',{...newPolicy,profile:{...newPolicy.profile,revision:1}},409)
+await call('api/admin/v2/plans','o',{action:'restore',id:commercial.id,revision:2,reason:'Restore test'})
+assert.equal((await pool.query("SELECT count(*) n FROM records WHERE kind='plan'")).rows[0].n,legacyPlanCount)
+assert.equal((await pool.query('SELECT enabled FROM v2_access_config WHERE singleton')).rows[0].enabled,false)
+console.log('ACADEMY_V2_COMMERCIAL_DRAFT_ISOLATION_OK')
+
 // Regression coverage for the redesigned portal and reference center.
 for(const p of ['study','exams','roadmap','portfolio','library','reference?id=0','certificates','admin/analytics'])await call(p,'',null,302)
 for(const p of ['study','exams','roadmap','portfolio','library','certificates'])assert.match(await call(p,'s'),/Academy Harrab/)

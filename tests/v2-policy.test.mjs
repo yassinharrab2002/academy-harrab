@@ -68,7 +68,7 @@ test('owner foundation snapshot is read only and escapes plan data',async()=>{
  const calls=[];
  const db={prepare(sql){calls.push(sql);return {async first(){return {enabled:false,revision:0}},async all(){return {results:sql.startsWith('SELECT p.profile_key')?[{profile_key:'free',plan_id:null,revision:0,published:false,all_tracks:false,enabled_features:0,daily_minutes:0,monthly_minutes:0,exam_attempts:0}]:[]}}}}};
  const state=await readAccessFoundation(db,[{id:'p',name:'<script>bad</script>',active:true}]);
- assert.equal(state.enabled,false);assert.equal(calls.length,4);assert.ok(calls.every(sql=>sql.startsWith('SELECT')));
+ assert.equal(state.enabled,false);assert.equal(calls.length,5);assert.ok(calls.every(sql=>sql.startsWith('SELECT')));
  const html=renderAccessFoundationBody(state,'en');assert.match(html,/Legacy authorization remains active/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>/);assert.match(html,/<form action="\/api\/admin\/v2\/access\/draft"/);
 });
 test('foundation migration is additive default-off with a closed free draft and no legacy rewrite',()=>{
@@ -85,7 +85,7 @@ test('actual owner-only service route works against a strictly read-only synthet
  const dir=await mkdtemp(join(tmpdir(),'academy-v2-route-'));
  try{
   await mkdir(join(dir,'v2'));
-  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
   const executed=[];
@@ -96,12 +96,12 @@ test('actual owner-only service route works against a strictly read-only synthet
     async all(){
      if(sql.startsWith('SELECT id,data FROM records WHERE kind='))return {results:args[0]==='owner'?[{id:'primary',data:JSON.stringify({uid:'owner-id'})}]:[]};
      if(sql.startsWith('SELECT p.profile_key'))return {results:[{profile_key:'free',plan_id:null,revision:0,published:false,all_tracks:false,enabled_features:0,daily_minutes:0,monthly_minutes:0,exam_attempts:0}]};
-     if(sql.startsWith('SELECT profile_key,feature_key')||sql.startsWith('SELECT profile_key,track_id'))return {results:[]};
+     if(sql.startsWith('SELECT profile_key,feature_key')||sql.startsWith('SELECT profile_key,track_id')||sql.startsWith('SELECT id,name,description,currency,price_minor'))return {results:[]};
      throw Error('Unexpected all query')
     },
     async first(){
      if(sql.startsWith('SELECT * FROM users WHERE id='))return {id:args[0],blocked:0,plan:'',expires:0,bonus:0};
-     if(sql.startsWith('SELECT enabled,revision FROM v2_access_config'))return {enabled:false,revision:0};
+     if(sql.startsWith('SELECT enabled,revision FROM v2_access_config')||sql.startsWith('SELECT enabled FROM v2_access_config'))return {enabled:false,revision:0};
      throw Error('Unexpected first query')
     }
    }
@@ -114,6 +114,8 @@ test('actual owner-only service route works against a strictly read-only synthet
   const api=await serve(new Request(origin+'/api/admin/v2/access'),db,owner);assert.equal(api.status,200);assert.equal((await api.json()).enabled,false);
   const post=await serve(new Request(origin+'/api/admin/v2/access',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{"enabled":true}'}),db,owner);assert.equal(post.status,405);
   const deniedWrite=await serve(new Request(origin+'/api/admin/v2/access/draft',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'}),db,student);assert.equal(deniedWrite.status,403);
+  const commercialGuest=await serve(new Request(origin+'/api/admin/v2/plans'),db,student);assert.equal(commercialGuest.status,403);
+  const commercial=await serve(new Request(origin+'/admin/v2/plans?lang=en'),db,owner);assert.equal(commercial.status,200);assert.match(await commercial.text(),/Plans and pricing/);
   assert.ok(executed.every(sql=>sql.startsWith('SELECT ')));
  }finally{await rm(dir,{recursive:true,force:true})}
 });
