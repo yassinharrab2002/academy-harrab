@@ -1,3 +1,5 @@
+import {ownerNotices,ownerNoticeAction,studentNotices,markNoticeRead} from './product/notices.mjs';
+import {renderOwnerNotices,renderStudentNotices,noticesScript,noticesCSS} from './product/notices-ui.mjs';
 import {referenceEnglish} from './product/reference-en.mjs';
 import {readStudyCalendar,saveStudyCalendar,renderStudyCalendar,studyCalendarScript,studyCalendarCSS} from './product/study-calendar.mjs';
 import {telemetryStatus,recordTelemetry,saveTelemetryPolicy} from './product/ide-telemetry.mjs';
@@ -113,11 +115,11 @@ function dashboardEnglish(email,admin,limit,spent,activity,count){
  return top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">')+`<title>Dashboard | Academy Harrab</title></head><body>${nav(true)}<div class="wrap academyWorkspace">${workspaceSidebarEnglish(admin)}<main class="portal"><section class="academyBanner"><div class="tag">Student workspace</div><h1>Welcome back</h1><p>${esc(email)}</p><a class="btn primary" href="/learn">Continue learning</a></section><section><h2>Your learning progress</h2><div class="grid"><article><h3>Completed lessons</h3><strong>${done} / ${count}</strong><progress max="100" value="${percent}">${percent}%</progress><p>${percent}%</p></article><article><h3>Time remaining today</h3><strong>${admin?'Unlimited':Math.max(0,Math.floor((limit-spent)/60))+' minutes'}</strong></article><article><h3>Your account</h3><a class="btn" href="/account">Subscription and settings</a></article></div></section><section><h2>Quick links</h2><div class="grid"><article><h3>My projects</h3><a href="/portfolio">Projects and drafts</a></article><article><h3>Learning roadmap</h3><a href="/roadmap">Track units and lessons</a></article><article><h3>Exam center</h3><a href="/exams">Results and attempts</a></article><article><h3>Study hub</h3><a href="/study">Activity, notes and drafts</a></article><article><h3>Notifications</h3><a href="/notifications">View messages</a></article><article><h3>Achievements</h3><a href="/achievements">View progress</a></article><article><h3>Help</h3><a href="/help">Help center</a></article><article><h3>Learning paths</h3><a href="/courses">Explore courses</a></article><article><h3>Support and subscription</h3><a href="/account">Manage account</a></article>${admin?'<article><h3>Administration</h3><a href="/admin/overview">Admin dashboard</a></article>':''}</div></section></main></div><footer>Academy Harrab</footer></body></html>`
 }
 
-function notificationsPage(email,messages,announcement,locale){
+function notificationsPage(email,messages,announcement,locale,notices=[]){
  const en=locale==='en',t=(e,a)=>en?e:a,head=en?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
  const title=t('Notifications','الإشعارات');
  const content='<div class="hc-notifications"><header class="hc-notification-heading"><div><span class="hc-academy-eyebrow">HARRAB CLOUD ACADEMY</span><h1>'+title+'</h1><p>'+t('Account updates and Academy announcements.','تحديثات الحساب وإعلانات الأكاديمية.')+'</p></div><a class="btn" href="/dashboard">'+t('Dashboard','لوحة التعلم')+'</a></header>'+(announcement?.text?'<section class="hc-notification-announcement"><span class="hc-hero-pill">'+t('Academy announcement','إعلان الأكاديمية')+'</span><p>'+esc(announcement.text)+'</p></section>':'')+'<section class="hc-notification-feed"><h2>'+t('Recent notifications','آخر الإشعارات')+'</h2>'+(messages.length?messages.map(m=>'<article class="hc-notification-item"><span aria-hidden="true" class="hc-notification-icon">◉</span><div><p>'+esc(m.details)+'</p><small>'+esc(new Date(m.stamp*1000).toLocaleDateString(en?'en-GB':'ar-MA'))+'</small></div></article>').join(''):'<div class="hc-notification-empty"><span aria-hidden="true">◉</span><p>'+t('No new messages.','لا توجد رسائل جديدة.')+'</p></div>')+'</section></div>';
- return head+'<title>'+title+' | Harrab Cloud Academy</title></head><body>'+nav(true)+'<main class="wrap portal">'+content+'</main>'+ecosystemFooter(locale)+'</body></html>';
+ return head+'<title>'+title+' | Harrab Cloud Academy</title><link rel="stylesheet" href="/academy-product-dashboard.css"><link rel="stylesheet" href="/academy-notices.css"></head><body>'+nav(true)+'<main class="wrap portal">'+content+'<div class="product-dashboard">'+renderStudentNotices(notices,locale)+'</div></main><script src="/academy-notices.js" defer></script>'+ecosystemFooter(locale)+'</body></html>';
 }
 
 function settingsPage(email,admin,plan,joined,sessions,changed=false){
@@ -215,6 +217,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-curriculum-builder.js')return send(curriculumBuilderScript,'text/javascript')
  if(path==='academy-curriculum-builder.css')return send(curriculumBuilderCSS,'text/css')
+ if(path==='academy-notices.js')return send(noticesScript,'text/javascript')
+ if(path==='academy-notices.css')return send(noticesCSS,'text/css')
  if(path==='academy-study-calendar.js')return send(studyCalendarScript,'text/javascript')
  if(path==='academy-study-calendar.css')return send(studyCalendarCSS,'text/css')
  if(path==='academy-product-admin.js')return send(ownerTelemetryScript,'text/javascript')
@@ -478,6 +482,20 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   return send(head+'<title>Academy 2.0 | Curriculum studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumOverview({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-curriculum.js" defer></script></body></html>')
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);if(e?.code==='23505')return send(JSON.stringify({success:false,error:'DUPLICATE_SOURCE_LESSON'}),'application/json',409);throw e}
  }
+ if(path==='api/admin/product/notices'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(!post||url.search)fail('INVALID_QUERY',400);
+  try{return json(await ownerNoticeAction(db,id,now,body))}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='admin/product/notices'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(post||[...url.searchParams.keys()].some(k=>k!=='lang'||url.searchParams.getAll(k)!==1))fail('INVALID_QUERY',400);
+  try{const notices=await ownerNotices(db,id),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+'<title>Academy | Notices</title><link rel="stylesheet" href="/academy-product-dashboard.css"><link rel="stylesheet" href="/academy-notices.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderOwnerNotices(notices,locale,now)+'</main><script src="/academy-notices.js" defer></script></body></html>')}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='api/product/notice-read'){
+  if(!post||url.search)fail('INVALID_QUERY',400);
+  try{return json(await markNoticeRead(db,id,now,body))}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
  if(path==='api/admin/product/curriculum-order'){
   if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
   if(!post||url.search)fail('INVALID_QUERY',400);
@@ -656,7 +674,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(path==='achievements'){const model=runtime?.enabled?await activeLearningSummary(db,id,now,locale):await readLearningModel(db,{id,course:C,limit,admin,plan,day,locale,spent:(await used())?.spent||0});const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+'<title>Academy Harrab | Achievements</title><link rel="stylesheet" href="/academy-v2-learning.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderLearningAchievements(model,locale)+'</main>'+ecosystemFooter(locale)+'</body></html>')}
  if(path==='help'||path==='admin/v2/support'){if(post)fail('طريقة غير مقبولة',405);if(path==='admin/v2/support'&&!admin)fail('للإدارة فقط',403);const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+'<title>Academy Harrab | Support</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderSupport(locale,path==='admin/v2/support')+'</main><script src="/academy-v2-support.js" defer></script></body></html>')}
- if(path==='notifications'){const messages=await rows("SELECT stamp,details FROM journal WHERE target=? AND action IN ('accepted','declined','message') ORDER BY seq DESC LIMIT 20",id);return send(notificationsPage(email,messages,(await list('announcement'))[0],locale))}
+ if(path==='notifications'){const messages=await rows("SELECT stamp,details FROM journal WHERE target=? AND action IN ('accepted','declined','message') ORDER BY seq DESC LIMIT 20",id);return send(notificationsPage(email,messages,(await list('announcement'))[0],locale,await studentNotices(db,id,now)))}
  if(path==='admin/analytics'){if(!admin)fail('للإدارة فقط',403);const exams=await q('SELECT count(*) AS attempts,count(*) FILTER (WHERE score>=threshold) AS passed,count(DISTINCT uid) AS students FROM attempts WHERE uid<>?',id).first();const marks=await q("SELECT count(*) FILTER (WHERE kind='ref_read') AS reads,count(*) FILTER (WHERE kind='ref_star') AS stars FROM activity WHERE uid<>? AND value='1'",id).first();return send((locale==='en'?adminAnalyticsEnglish:adminAnalytics)(await week(true),{...exams,...marks}))}
  if(path==='admin/overview'){if(!admin)fail('للإدارة فقط',403);const stats=await q("SELECT count(*) FILTER (WHERE id<>?) AS students,count(*) FILTER (WHERE request<>'') AS requests,count(*) FILTER (WHERE blocked<>0) AS blocked FROM users",id).first();return send((locale==='en'?adminOverviewEnglish:adminOverview)(stats.students,plans.filter(p=>p.active).length,stats.requests,stats.blocked))}
  if(path==='api/reference-mark'&&post){const {kind,item,value}=body;if(!['ref_read','ref_star'].includes(kind)||typeof item!=='string'||!/^[0-9]+$/.test(item)||String(Number(item))!==item||!referenceTopics[Number(item)]||!['','1'].includes(value))fail('بيانات غير صالحة');if(runtime?.enabled){try{return json(await scopedReferenceMark(db,id,now,{kind,item,value}))}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}if(value)await q('INSERT INTO activity VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,item) DO UPDATE SET value=excluded.value,stamp=excluded.stamp',id,kind,item,value,now).run();else await q('DELETE FROM activity WHERE uid=? AND kind=? AND item=?',id,kind,item).run();return json(true)}

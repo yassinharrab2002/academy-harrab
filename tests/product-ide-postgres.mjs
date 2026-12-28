@@ -69,6 +69,14 @@ try{
  const telemetry=(await readAdminProduct(db,owner,{section:'lab',day,now,course:{parts:[]}})).telemetry;assert.equal(telemetry.runs,1);assert.equal(telemetry.duration_ms,120);
  assert.equal((await request('/api/admin/product/ide-telemetry-policy',ownerIdentity,'POST',{enabled:false,revision:1,reason:'isolated purge'})).status,200);
  assert.equal((await pool.query('SELECT count(*)::int n FROM ide_telemetry_hourly')).rows[0].n,0);
+ const notice={action:'create',titleAr:'اختبار',titleEn:'Fixture private notice',bodyAr:'نص اختبار',bodyEn:'Recipient only',email:b+'@example.invalid',start:now,end:now+3600,template:false};
+ assert.equal((await request('/api/admin/product/notices',studentIdentity,'POST',notice)).status,403);
+ const noticeDraft=await request('/api/admin/product/notices',ownerIdentity,'POST',notice);assert.equal(noticeDraft.status,200);const drafted=await noticeDraft.json();
+ assert.doesNotMatch(await (await request('/notifications?lang=en',studentIdentity)).text(),/Fixture private notice/);
+ const publish=await request('/api/admin/product/notices',ownerIdentity,'POST',{action:'publish',id:drafted.id,revision:drafted.revision});assert.equal(publish.status,200);
+ assert.match(await (await request('/notifications?lang=en',studentIdentity)).text(),/Fixture private notice/);
+ assert.equal((await request('/api/product/notice-read',studentIdentity,'POST',{id:drafted.id})).status,200);
+ assert.match(await (await request('/notifications?lang=en',studentIdentity)).text(),/data-notice-read>Read/);
  await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[owner]);assert.equal((await request('/admin/product/overview',ownerIdentity)).status,403);
  console.log('ACADEMY_PRODUCT_OWNER_REAL_POSTGRES_ROUTES_AGGREGATES_OK');
  console.log('ACADEMY_IDE_REAL_POSTGRES_ISOLATION_HISTORY_LEASE_OK');

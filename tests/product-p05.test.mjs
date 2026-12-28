@@ -30,3 +30,10 @@ test('telemetry accepts only explicit consent, result and bounded duration; owne
  const html=renderAdminProduct('lab',{workspaces:0,updated:0,versions:0,legacy:0,projects:0,project_versions:0,telemetry:{enabled:false,revision:0}},'en');
  assert.match(html,/Enable optional reporting/);assert.match(html,/data-owner-telemetry/);assert.doesNotMatch(html,/Lab executions/);
 });
+
+test('notification pages render only plain text, explicit publishing and read actions',async()=>{
+ const {renderOwnerNotices,renderStudentNotices,noticesScript}=await import('../server/product/notices-ui.mjs');
+ const n={id:'notice-x',titleAr:'عنوان',titleEn:'<notice>',bodyAr:'نص',bodyEn:'<script>not code</script>',state:'draft',revision:1,start:1000,end:2000,template:false,read:false};
+ const owner=renderOwnerNotices([n],'en',1000);assert.match(owner,/&lt;notice&gt;/);assert.match(owner,/data-notice-action="publish"/);assert.doesNotMatch(owner,/<script>not code/);
+ const student=renderStudentNotices([n],'en');assert.match(student,/data-notice-mark/);assert.doesNotMatch(student,/data-notice-action|<script>not code/);new Function(noticesScript);
+});
