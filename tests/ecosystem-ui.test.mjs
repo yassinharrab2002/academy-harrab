@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mkdtemp,copyFile,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {ecosystemBar,ecosystemFooter,academyPathways,academyTechnology,academyPlatformCards,localPractice,practiceScript,academyEcosystemCSS} from '../server/ecosystem-ui.mjs';
 test('journeys count only actual provided lessons and keep account paths independent',()=>{
  const sample=[[{id:'a'}],[{id:'b'},{id:'c'}]];
@@ -37,5 +41,28 @@ test('the service wires local routes and keeps actual learning/authentication ro
  assert.match(service,/path==='learn'/);
  assert.match(service,/academyPathways\('ar',logged,C\.parts\)/);
  assert.match(service,/academyPathways\('en',logged,C\.parts\)/);
- assert.match(service,/href="\/login"/);
+ assert.match(service,/const login='\/login'/);
+});
+
+test('actual service public routes work against synthetic lesson metadata and a read-only database fixture',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'academy-ui-fixture-'));
+ try{
+  for(const name of ['service.mjs','ecosystem-ui.mjs','i18n.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<a href="#home">Academy</a>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}],[{id:'b'},{id:'c'}]]}}));
+  const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
+  const db={prepare(sql){assert.equal(sql,'SELECT id,data FROM records WHERE kind=?');return {bind(kind){assert.ok(['settings','plan'].includes(kind));return {async all(){return {results:[]}}}}}}};
+  const noDB=new Proxy({}, {get(){throw Error('public practice must not use the database')}});
+  const root='https://academy.harrab-cloud.space';
+  for(const locale of ['ar','en']){
+   const home=await serve(new Request(root+'/?lang='+locale),db,null);assert.equal(home.status,200);const html=await home.text();
+   assert.match(html,/academyEcosystemBar/);assert.match(html,/id="academy-pathways"/);assert.match(html,locale==='en'?/3 lessons in 2 units/:/3 درساً ضمن 2 وحدة/);
+   const course=await serve(new Request(root+'/courses?lang='+locale),db,null);assert.equal(course.status,200);assert.match(await course.text(),/academy-pathways/);
+   const practice=await serve(new Request(root+'/practice?lang='+locale),noDB,null);assert.equal(practice.status,200);assert.equal(practice.headers.get('Cache-Control'),'private, no-store');assert.match(await practice.text(),/data-practice/);
+  }
+  for(const name of ['ecosystem.css','practice.js','theme.js']){
+   const result=await serve(new Request(root+'/'+name),noDB,null);assert.equal(result.status,200);assert.ok((await result.text()).length>100);
+  }
+  const post=await serve(new Request(root+'/practice',{method:'POST'}),noDB,null);assert.equal(post.status,405);
+  const protectedPage=await serve(new Request(root+'/learn'),db,null);assert.equal(protectedPage.status,302);assert.equal(protectedPage.headers.get('Location'),root+'/login');
+ }finally{await rm(dir,{recursive:true,force:true})}
 });
