@@ -262,6 +262,16 @@ html[data-hc-academy] .portal .hc-support-staff{background:var(--hc-blue-soft);j
  .hc-support-grid{grid-template-columns:1fr}
 }
 @media(max-width:500px){html[data-hc-academy] .portal .hc-owner-directory-search form{grid-template-columns:1fr 1fr}html[data-hc-academy] .portal .hc-owner-directory-search form label{grid-column:1/-1}}
+ html[data-hc-academy] .portal .hc-notification-heading{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap;position:static;background:transparent!important;border:0;color:var(--hc-ui-ink);box-shadow:none}
+html[data-hc-academy] .portal .hc-notification-heading h1{font-size:clamp(1.75rem,3vw,2.4rem);margin:.25rem 0}
+.hc-notifications{display:grid;gap:.9rem;min-width:0}
+html[data-hc-academy] .portal .hc-notifications section{margin:0;padding:1rem;min-width:0;background:var(--hc-card);border:1px solid var(--hc-border);border-radius:16px}
+html[data-hc-academy] .portal .hc-notification-announcement{background:var(--hc-blue-soft)!important}
+html[data-hc-academy] .portal .hc-notification-item{display:flex;align-items:start;gap:.75rem;border:0;border-block-start:1px solid var(--hc-border);border-radius:0;padding:.9rem .25rem}
+.hc-notification-item>div{min-width:0}
+.hc-notification-item p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 .35rem}
+.hc-notification-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--hc-blue-soft);color:var(--hc-ui-ink)}
+.hc-notification-empty{text-align:center;padding:1.3rem;color:var(--hc-muted)}
  /* Workspace 2.0: fixed layout roles, static footer, compact responsive navigation. */
 html[data-hc-academy] { --hc-ui-radius:18px; --hc-accent:#0c81bc; --hc-ui-action:#075d99; }
 html[data-hc-academy]:not([data-hc-classic]) body { min-height:100dvh; display:flex;flex-direction:column; }
