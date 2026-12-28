@@ -1,0 +1,100 @@
+const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+export function renderLessonReader(locale,requested){
+ const ar=locale!=='en',t=(en,a)=>ar?a:en;
+ return '<div class="hc-reader" data-lesson-reader data-requested="'+esc(requested??'')+'"><header class="hc-reader-top"><div><span class="hc-learn-eyebrow">ACADEMY · PYTHON</span><h1>'+t('Learning workspace','مساحة التعلم')+'</h1></div><div class="hc-learn-actions"><a class="hc-learn-btn" href="/dashboard">'+t('Dashboard','لوحة الطالب')+'</a><a class="hc-learn-btn" href="/roadmap">'+t('Roadmap','خارطة التعلم')+'</a></div></header><section class="hc-reader-session"><div><h2>'+t('Study session','جلسة الدراسة')+'</h2><p>'+t('Time is reserved by the current study timer only after you start. Pauses when hidden or inactive for five minutes.','يُخصص الوقت بواسطة عدّاد الدراسة الحالي بعد البدء فقط. تتوقف الجلسة عند إخفاء الصفحة أو عدم النشاط خمس دقائق.')+'</p></div><div><strong data-reader-clock>—</strong><button type="button" class="btn primary" data-reader-start>'+t('Start session','ابدأ الجلسة')+'</button><button type="button" class="btn" data-reader-stop hidden>'+t('Pause','إيقاف مؤقت')+'</button></div><p role="status" data-reader-status aria-live="polite"></p></section><div class="hc-reader-grid" data-reader-workspace hidden><aside class="hc-reader-nav"><h2>'+t('Course lessons','دروس المنهج')+'</h2><label>'+t('Find a lesson','ابحث عن درس')+'<input type="search" data-reader-search maxlength="100"></label><div data-reader-list></div></aside><section class="hc-reader-body" aria-labelledby="reader-title"><div class="hc-reader-meta"><p data-reader-unit></p><span data-reader-position></span></div><h2 id="reader-title" tabindex="-1" data-reader-title></h2><div data-reader-content></div><footer class="hc-reader-footer"><button class="btn" type="button" data-reader-prev>'+t('Previous','السابق')+'</button><button class="btn primary" type="button" data-reader-complete>'+t('Mark complete','تمييز كمكتمل')+'</button><button class="btn" type="button" data-reader-next>'+t('Next','التالي')+'</button></footer></section></div><section class="hc-reader-tools"><h2>'+t('More learning tools','أدوات التعلم الأخرى')+'</h2><p>'+t('The existing code lab, quizzes and projects are available while their new workspace is developed.','المختبر الحالي والاختبارات والمشاريع متاحة أثناء تطوير مساحتها الجديدة.')+'</p><a class="hc-learn-btn" href="/learn?mode=classic">'+t('Open classic lab and assessments','المختبر والاختبارات الحالية')+'</a> <a class="hc-learn-btn" href="/practice">'+t('Local practice','تدريب محلي')+'</a> <a class="hc-learn-btn" href="/library">'+t('Reference library','المراجع')+'</a></section></div>';
+}
+export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]').forEach(root=>{
+ const $=s=>root.querySelector(s),start=$('[data-reader-start]'),stop=$('[data-reader-stop]'),clock=$('[data-reader-clock]'),status=$('[data-reader-status]'),workspace=$('[data-reader-workspace]'),list=$('[data-reader-list]'),search=$('[data-reader-search]'),content=$('[data-reader-content]'),heading=$('[data-reader-title]'),prev=$('[data-reader-prev]'),next=$('[data-reader-next]'),complete=$('[data-reader-complete]');
+ const t=(en,ar)=>document.documentElement.lang==='en'?en:ar;
+ let active=false,epoch=0,request=0,renewTimer=0,clockTimer=0,deadline=0,remaining=0,lastAction=0,admin=false,lessons=[],units=[],current=null,requested=root.dataset.requested||'',busy=false;
+ const format=n=>Math.floor(Math.max(0,n)/60)+':'+String(Math.max(0,n)%60).padStart(2,'0');
+ const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);return e};
+ const now=()=>performance.now(),valid=()=>active&&!document.hidden&&(admin||now()<deadline);
+ async function api(path,body){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);try{const r=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});if(!r.ok){const e=new Error('request');e.status=r.status;throw e}return await r.json()}finally{clearTimeout(timer)}}
+ function halt(message){
+  active=false;epoch++;request++;clearTimeout(renewTimer);clearInterval(clockTimer);
+  if(current)requested=current.id;current=null;busy=false;admin=false;deadline=0;
+  start.disabled=false;start.hidden=false;stop.hidden=true;workspace.hidden=true;clock.textContent='—';content.replaceChildren();heading.textContent='';list.replaceChildren();lessons=[];units=[];status.textContent=message||t('Session paused. Start again to continue.','توقفت الجلسة. ابدأ مجددًا للمتابعة.');
+ }
+ function statusError(e){return e?.status===402?t('Study time unavailable. Review your account.','وقت الدراسة غير متاح. راجع حسابك.'):t('Session interrupted. Try starting again.','انقطعت الجلسة. حاول البدء مجددًا.')}
+ function tick(){if(!active)return;if(document.hidden||now()-lastAction>300000){halt();return}
+  clock.textContent=admin?t('Unlimited','غير محدود'):format(Math.max(0,remaining-Math.max(0,Math.ceil((now()-(deadline-leaseSeconds*1000))/1000))));
+ }
+ let leaseSeconds=0;
+ async function renew(e){
+  if(!active||e!==epoch||document.hidden||now()-lastAction>300000){if(e===epoch)halt();return false}
+  try{const x=await api('/api/time',{});if(!active||e!==epoch||document.hidden)return false;
+   admin=x.admin===true;
+   if(!admin&&(!Number.isInteger(x.seconds)||x.seconds<1||x.seconds>15||!Number.isInteger(x.remaining)||x.remaining<0))throw Error('lease');
+   leaseSeconds=admin?0:x.seconds;remaining=admin?0:x.remaining;deadline=admin?Infinity:now()+leaseSeconds*1000;
+   tick();if(!admin)renewTimer=setTimeout(()=>renew(e),leaseSeconds*1000+70);return true;
+  }catch(err){if(e===epoch)halt(statusError(err));return false}
+ }
+ function renderList(){
+  const q=search.value.normalize('NFKC').toLocaleLowerCase().trim(),frag=document.createDocumentFragment();
+  for(const u of units){const matching=u.lessons.filter(l=>!q||(l.title+' '+u.title).normalize('NFKC').toLocaleLowerCase().includes(q));if(!matching.length)continue;
+   const group=el('details');group.open=!!q||matching.some(l=>l.id===current?.id);group.append(el('summary',u.title||t('Unit '+(u.index+1),'الوحدة '+(u.index+1))));
+   for(const l of matching){const b=el('button',(l.done?'✓ ':'')+l.title);b.type='button';b.className='hc-reader-lesson';if(l.id===current?.id)b.setAttribute('aria-current','true');b.addEventListener('click',()=>openLesson(l.id,true));group.append(b)}
+   frag.append(group);
+  }
+  list.replaceChildren(frag);
+ }
+ function renderLesson(l){heading.textContent=l.title;const frag=document.createDocumentFragment();
+  const sections=[['info',t('Explanation','الشرح'),false],['depth',t('Go deeper','توسع في الفهم'),false],['code',t('Code example','مثال برمجي'),true],['output',t('Expected output','المخرجات المتوقعة'),true],['tip',t('Key tip','نصيحة'),false],['task',t('Try it yourself','جرّب بنفسك'),false],['starter',t('Starter code','كود البداية'),true]];
+  for(const [k,label,code] of sections)if(l[k]){const block=el('section'),h=el('h3',label);block.className='hc-reader-section';block.append(h);const body=el(code?'pre':'p',l[k]);if(code)body.dir='ltr';block.append(body);frag.append(block)}
+  content.replaceChildren(frag);
+ }
+ function controls(){const at=lessons.findIndex(x=>x.id===current?.id);prev.disabled=busy||at<1;next.disabled=busy||at<0||at>=lessons.length-1;complete.disabled=busy||at<0;complete.textContent=current?.done?t('Undo completion','إلغاء الإكمال'):t('Mark complete','تمييز كمكتمل');$('[data-reader-position]').textContent=at<0?'':(at+1)+' / '+lessons.length}
+ async function openLesson(id,focus=false){
+  if(!valid()){if(active)halt(t('Study lease expired. Start again.','انتهت جلسة الدراسة. ابدأ من جديد.'));return}if(busy)return;const metadata=lessons.find(x=>x.id===id);if(!metadata)return;
+  lastAction=now();const e=epoch,r=++request;busy=true;controls();status.textContent=t('Loading lesson…','جارٍ تحميل الدرس…');
+  try{const l=await api('/api/v2/lesson?id='+encodeURIComponent(id));if(!active||e!==epoch||r!==request)return;if(!valid()){halt(t('Study lease expired. Start again.','انتهت جلسة الدراسة. ابدأ من جديد.'));return}
+   if(l.id!==id)throw Error('lesson');current=metadata;requested=id;renderLesson(l);$('[data-reader-unit]').textContent=metadata.unitTitle;
+   workspace.hidden=false;renderList();if(focus)heading.focus();status.textContent='';
+   try{await api('/api/v2/learning-progress',{action:'last',id});}catch{if(e===epoch)status.textContent=t('Lesson open; resume marker was not saved.','الدرس مفتوح، لم يتأكد حفظ موضع المتابعة.')}
+  }catch(err){if(e===epoch)halt(statusError(err))}
+  finally{if(e===epoch&&r===request){busy=false;controls()}}
+ }
+ start.addEventListener('click',async()=>{
+  if(active||document.hidden)return;active=true;lastAction=now();const e=++epoch;start.disabled=true;start.hidden=true;stop.hidden=false;status.textContent=t('Starting session…','جارٍ بدء الجلسة…');
+  if(!await renew(e)||!active||e!==epoch)return;
+  clockTimer=setInterval(tick,1000);
+  try{const catalog=await api('/api/v2/learning-catalog');if(!active||e!==epoch)return;units=catalog.units;lessons=units.flatMap(u=>u.lessons.map(l=>({...l,unitTitle:u.title||t('Unit '+(u.index+1),'الوحدة '+(u.index+1))})));
+   const item=lessons.find(l=>l.id===requested)||lessons.find(l=>l.id===catalog.last)||lessons.find(l=>!l.done)||lessons[0];
+   if(!item){halt(t('No visible lessons available.','لا توجد دروس ظاهرة متاحة.'));return}
+   await openLesson(item.id);
+  }catch(err){if(e===epoch)halt(statusError(err))}
+ });
+ stop.addEventListener('click',()=>halt());
+ search.addEventListener('input',renderList);
+ prev.addEventListener('click',()=>{const i=lessons.findIndex(l=>l.id===current?.id);if(i>0)openLesson(lessons[i-1].id,true)});
+ next.addEventListener('click',()=>{const i=lessons.findIndex(l=>l.id===current?.id);if(i>=0&&i+1<lessons.length)openLesson(lessons[i+1].id,true)});
+ complete.addEventListener('click',async()=>{if(!valid()||busy||!current)return;const e=epoch,l=current;busy=true;controls();try{await api('/api/v2/learning-progress',{id:l.id,action:l.done?'uncomplete':'complete'});if(e===epoch){l.done=!l.done;renderList();status.textContent=t('Progress saved.','تم حفظ التقدم.')}}catch(err){if(e===epoch)halt(statusError(err))}finally{if(e===epoch){busy=false;controls()}}});
+ root.addEventListener('pointerdown',()=>{if(active)lastAction=now()});root.addEventListener('keydown',()=>{if(active)lastAction=now()});root.addEventListener('scroll',()=>{if(active)lastAction=now()},{capture:true,passive:true});window.addEventListener('scroll',()=>{if(active)lastAction=now()},{passive:true});
+ document.addEventListener('visibilitychange',()=>{if(active&&document.hidden)halt()});window.addEventListener('pagehide',()=>{if(active)halt()});
+});`;
+export const lessonReaderCSS=`
+.hc-reader{max-width:1320px;margin:1rem auto;display:grid;gap:1rem;min-width:0}
+.hc-reader [hidden]{display:none!important}
+.hc-reader-top{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+.hc-reader-top h1{margin:.25rem 0;font-size:clamp(1.7rem,4vw,2.6rem)}
+.hc-reader-session,.hc-reader-body,.hc-reader-nav,.hc-reader-tools{border:1px solid var(--hc-border,#dce5ed);background:var(--hc-card,#fff);border-radius:1.1rem;padding:clamp(.85rem,2vw,1.5rem);min-width:0}
+.hc-reader-session{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.7rem;align-items:center}
+.hc-reader-session p{margin:.4rem 0}.hc-reader-session strong{display:block;font-size:1.8rem;font-variant-numeric:tabular-nums;margin-bottom:.4rem}
+.hc-reader-session [data-reader-status]{grid-column:1/-1}
+.hc-reader-grid{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:1rem;align-items:start}
+.hc-reader-nav{position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:auto}
+.hc-reader-nav h2{font-size:1.1rem}.hc-reader-nav input{min-height:44px;width:100%;margin:.4rem 0 .8rem;padding:.5rem;border:1px solid var(--hc-border);border-radius:.5rem;color:inherit;background:var(--hc-card)}
+.hc-reader-nav details{margin:.4rem 0;border-bottom:1px solid var(--hc-border);padding:.3rem}
+.hc-reader-nav summary{font-weight:700;cursor:pointer;padding:.65rem}
+.hc-reader-lesson{display:block;width:100%;text-align:start;border:0;background:transparent;color:inherit;min-height:44px;border-radius:.5rem;padding:.55rem;overflow-wrap:anywhere;cursor:pointer}
+.hc-reader-lesson[aria-current=true]{background:var(--hc-blue-soft);color:var(--hc-ui-action);font-weight:800}
+.hc-reader-meta{display:flex;justify-content:space-between;gap:.6rem;color:var(--hc-muted);font-size:.85rem}
+.hc-reader-body h2{font-size:clamp(1.45rem,3vw,2.25rem);margin:.35rem 0 1.15rem;overflow-wrap:anywhere}
+.hc-reader-section{margin:1.2rem 0;line-height:1.8;border-block-end:1px solid var(--hc-border);padding-block-end:1rem;min-width:0}
+.hc-reader-section p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1rem}
+.hc-reader-section pre{white-space:pre;overflow:auto;max-width:100%;font: .9rem/1.7 ui-monospace,monospace;background:#0b2135;color:#e8f3ff;padding:1rem;border-radius:.8rem;text-align:left}
+.hc-reader-footer{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap;padding-top:.6rem}
+.hc-reader :focus-visible{outline:3px solid #3296d1;outline-offset:3px}
+@media(max-width:720px){.hc-reader-grid,.hc-reader-session{grid-template-columns:1fr}.hc-reader-nav{position:static;max-height:240px}.hc-reader-body{padding:1rem}.hc-reader-footer button{flex:1 1 auto}.hc-reader-session strong{display:inline-block;margin-inline-end:1rem}}
+`;

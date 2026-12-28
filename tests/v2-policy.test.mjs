@@ -85,7 +85,7 @@ test('actual owner-only service route works against a strictly read-only synthet
  const dir=await mkdtemp(join(tmpdir(),'academy-v2-route-'));
  try{
   await mkdir(join(dir,'v2'));
-  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs','v2/platform-settings.mjs','v2/platform-settings-ui.mjs','v2/release-candidate.mjs','v2/release-ui.mjs','v2/curriculum-import.mjs','v2/curriculum-import-ui.mjs','v2/student-learning.mjs','v2/student-learning-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs','v2/platform-settings.mjs','v2/platform-settings-ui.mjs','v2/release-candidate.mjs','v2/release-ui.mjs','v2/curriculum-import.mjs','v2/curriculum-import-ui.mjs','v2/student-learning.mjs','v2/student-learning-ui.mjs','v2/lesson-reader.mjs','v2/lesson-reader-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
   const executed=[];
@@ -105,7 +105,7 @@ test('actual owner-only service route works against a strictly read-only synthet
     async first(){
      if(sql.startsWith('SELECT revision,registration,availability,catalog,default_locale,notice_ar,notice_en'))return {revision:0,registration:'closed',availability:'maintenance',catalog:'hidden',default_locale:'ar',notice_ar:'',notice_en:''};
      if(sql.startsWith('SELECT count(*)::int attempts'))return {attempts:0,passed_units:0};
-     if(sql.startsWith('SELECT * FROM usage WHERE uid='))return {spent:0};
+     if(sql.startsWith('SELECT * FROM usage WHERE uid='))return {spent:0,until:0};
      if(sql.startsWith('SELECT * FROM users WHERE id='))return {id:args[0],blocked:0,plan:'',expires:0,bonus:0};
      if(sql.startsWith('SELECT enabled,revision FROM v2_access_config')||sql.startsWith('SELECT enabled FROM v2_access_config'))return {enabled:false,revision:0};
      throw Error('Unexpected first query')
@@ -141,6 +141,10 @@ test('actual owner-only service route works against a strictly read-only synthet
   assert.equal((await serve(new Request(origin+'/dashboard'),db,null)).status,302);
   const dash=await serve(new Request(origin+'/dashboard?lang=en'),db,student);assert.equal(dash.status,200);assert.match(await dash.text(),/data-learning-dashboard/);
   const roadmap=await serve(new Request(origin+'/roadmap?lang=en'),db,student);assert.equal(roadmap.status,200);assert.match(await roadmap.text(),/data-learning-roadmap/);
+  assert.equal((await serve(new Request(origin+'/learn'),db,null)).status,302);
+  const reader=await serve(new Request(origin+'/learn?lesson=a&lang=en'),db,student);assert.equal(reader.status,200);assert.match(await reader.text(),/data-lesson-reader/);
+  assert.equal((await serve(new Request(origin+'/api/v2/lesson?id=a'),db,student)).status,402);
+  assert.equal((await serve(new Request(origin+'/api/v2/learning-catalog'),db,student)).status,402);
   assert.ok(executed.every(sql=>sql.startsWith('SELECT ')));
  }finally{await rm(dir,{recursive:true,force:true})}
 });
