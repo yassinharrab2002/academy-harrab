@@ -26,6 +26,6 @@ test('reader client is explicit start, same origin, pause on hidden and inactivi
 });
 test('protected reader API is after existing timer gate and classic runtime stays available',async()=>{
  const s=await readFile(new URL('../server/service.mjs',import.meta.url),'utf8');
- assert.ok(s.indexOf("if(!admin&&(!meter||!Number.isSafeInteger(Number(meter.until))")<s.indexOf("if(['api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress']"));
+ assert.ok(s.indexOf("if(!admin&&!runtime?.enabled&&(!meter||!Number.isSafeInteger(Number(meter.until))")<s.indexOf("if(['api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress']"));
  assert.match(s,/get\('mode'\)==='classic'/);assert.match(s,/DELETE FROM activity WHERE uid=\? AND kind='done'/);
 });

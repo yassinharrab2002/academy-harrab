@@ -5,6 +5,7 @@ if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE to an isolated PGli
 const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),pg=new PGlite();
 try{
  await pg.exec(`CREATE TABLE users(id text PRIMARY KEY,blocked integer NOT NULL DEFAULT 0,plan text NOT NULL DEFAULT '',expires integer NOT NULL DEFAULT 0,bonus integer NOT NULL DEFAULT 0);
+ CREATE TABLE v2_access_config(singleton boolean PRIMARY KEY,enabled boolean); INSERT INTO v2_access_config VALUES(true,false);
  CREATE TABLE records(kind text,id text,data text NOT NULL,PRIMARY KEY(kind,id));
  CREATE TABLE usage(uid text,day text,spent integer,until integer,PRIMARY KEY(uid,day));
  CREATE TABLE drafts(uid text,item text,versions text,updated integer,PRIMARY KEY(uid,item));

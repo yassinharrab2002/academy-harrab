@@ -1,3 +1,5 @@
+import {verifiedV2StudyContext} from './study-lease.mjs';
+import {assertActiveExam,unitAllowed,activeToolMetadata} from './active-tools.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {DraftPolicyError} from './draft-policy.mjs';
 import {snapshotDigest} from './release-candidate.mjs';
@@ -33,7 +35,9 @@ export function assessAnswers(questions,answers){
  const review=questions.map((q,i)=>({id:q.id,title:q.title,ok:q.options[answers[i]]===q.answer,chosen:q.options[answers[i]],answer:q.answer,why:q.explanation}));
  return {score:Math.round(review.filter(r=>r.ok).length*100/review.length),review};
 }
-export async function verifyStudyActor(tx,{actor,admin,day,now}){
+export async function verifyStudyActor(tx,{actor,admin,day,now,active=false}){
+ if(active)return verifiedV2StudyContext(tx,actor,now);
+ if(!admin){const config=await tx.prepare('SELECT enabled FROM v2_access_config WHERE singleton FOR SHARE').first();if(!config||config.enabled!==false)fail('RUNTIME_CHANGED',503)}
  const u=await tx.prepare('SELECT id,blocked,plan,expires,bonus FROM users WHERE id=? FOR UPDATE').bind(actor).first();
  if(!u||u.id!==actor||u.blocked!==0)fail('ACCOUNT_UNAVAILABLE',403);
  if(admin){
@@ -53,13 +57,14 @@ export async function verifyStudyActor(tx,{actor,admin,day,now}){
  const meter=await tx.prepare('SELECT spent,until FROM usage WHERE uid=? AND day=? FOR SHARE').bind(actor,day).first();
  if(!meter||!int(Number(meter.spent),0,limit)||!int(Number(meter.until),now+1,Number.MAX_SAFE_INTEGER))fail('STUDY_SESSION_REQUIRED',402);
 }
-async function snapshot(tx,course,unit){
+async function snapshot(tx,course,unit,access,now){
  const record=await tx.prepare("SELECT data FROM records WHERE kind='exam' AND id=?").bind(String(unit)).first();
- const policy=normalizeExamPolicy(record?parse(record.data):{});
+ const rawPolicy=record?parse(record.data):{},policy=normalizeExamPolicy(rawPolicy);
  if(!policy.enabled)fail('ASSESSMENT_DISABLED',403);
  const {results:edits}=await tx.prepare("SELECT id,data FROM records WHERE kind='lesson' AND (data::jsonb->>'unit')::int=? ORDER BY id LIMIT 5001").bind(unit).all();
  const questions=examBank(course.parts[unit],edits);
- return {policy,questions,digest:snapshotDigest({unit,policy,questions})};
+ if(access){const cap=assertActiveExam(access,course,unit,rawPolicy,edits,questions,now);if(cap!==null)policy.tries=policy.tries?Math.min(policy.tries,cap):cap;}
+ return {policy,questions,digest:snapshotDigest({unit,policy,questions,release:access?.runtime.engine.id??null,revision:access?.runtime.revision??null})};
 }
 async function attemptNumber(tx,actor,unit,policy){
  const r=await tx.prepare('SELECT max(attempt) n FROM attempts WHERE uid=? AND unit=?').bind(actor,unit).first();
@@ -74,8 +79,8 @@ export async function startAssessment(db,course,ctx,input){
  if(!input||Object.keys(input).length!==1||!int(input.unit,0,course.parts.length-1))fail('INVALID_UNIT',400);
  if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);
  return db.withTransaction(async tx=>{
-  await verifyStudyActor(tx,ctx);
-  const {questions,policy,digest}=await snapshot(tx,course,input.unit);
+  const access=await verifyStudyActor(tx,ctx);
+  const {questions,policy,digest}=await snapshot(tx,course,input.unit,access,ctx.now);
   const attempt=await attemptNumber(tx,ctx.actor,input.unit,policy),token=randomBytes(32).toString('hex'),expires=ctx.now+1800;
   await tx.prepare("INSERT INTO v2_assessment_challenges(uid,unit,token_hash,bank_digest,attempt,issued_at,expires_at,state) VALUES(?,?,?,?,?,?,?,'open') ON CONFLICT(uid,unit) DO UPDATE SET token_hash=EXCLUDED.token_hash,bank_digest=EXCLUDED.bank_digest,attempt=EXCLUDED.attempt,issued_at=EXCLUDED.issued_at,expires_at=EXCLUDED.expires_at,state='open',submission_digest=NULL,result=NULL").bind(ctx.actor,input.unit,sha(token),digest,attempt,ctx.now,expires).run();
   return {unit:input.unit,token,attempt,threshold:policy.threshold,expiresAt:expires,questions:visibleQuestions(questions)};
@@ -86,16 +91,17 @@ export async function submitAssessment(db,course,ctx,input){
  if(!input||Object.keys(input).length!==2||typeof input.token!=='string'||!tokenShape.test(input.token)||!Array.isArray(input.answers)||input.answers.length>100||input.answers.some(i=>!int(i,0,2)))fail('INVALID_SUBMISSION',400);
  if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);
  return db.withTransaction(async tx=>{
-  await verifyStudyActor(tx,ctx);
+  const access=await verifyStudyActor(tx,ctx);
   const c=await tx.prepare('SELECT unit,bank_digest,attempt,expires_at,state,submission_digest,result FROM v2_assessment_challenges WHERE uid=? AND token_hash=? FOR UPDATE').bind(ctx.actor,sha(input.token)).first();
   if(!c||!int(c.unit,0,course.parts.length-1))fail('CHALLENGE_UNAVAILABLE',404);
   const responseDigest=snapshotDigest(input.answers);
+  if(access&&!unitAllowed(access,c.unit,['catalog','exams'],ctx.now))fail('UNIT_SCOPE_DENIED',403);
   if(c.state==='settled'){
    if(c.submission_digest!==responseDigest||!c.result)fail('CHALLENGE_ALREADY_SETTLED');
    return {...c.result,replayed:true};
   }
   if(c.state!=='open'||Number(c.expires_at)<=ctx.now)fail('CHALLENGE_EXPIRED');
-  const {questions,policy,digest}=await snapshot(tx,course,c.unit);
+  const {questions,policy,digest}=await snapshot(tx,course,c.unit,access,ctx.now);
   if(digest!==c.bank_digest)fail('ASSESSMENT_CHANGED');
   const attempt=await attemptNumber(tx,ctx.actor,c.unit,policy);
   if(attempt!==Number(c.attempt))fail('ATTEMPT_CHANGED');
@@ -119,4 +125,13 @@ export async function assessmentOverview(db,course,actor){
   return {unit:i,title:String(title??'').slice(0,160),attempts:a?.attempts??0,lastAttempt:a?.last_attempt??0,bestScore:a?.best_score??null,passed:a?.passed===true,threshold:policy.threshold,tries:policy.tries,enabled:policy.enabled,available:policy.enabled&&(!policy.tries||Number(a?.last_attempt??0)<policy.tries)};
  });
  return {units,recent,totalAttempts:aggregates.reduce((n,a)=>n+Number(a.attempts),0),passedUnits:units.filter(u=>u.passed).length};
+}
+
+export async function activeAssessmentOverview(db,course,uid,now){
+ const a=await activeToolMetadata(db,uid,now),state=await assessmentOverview(db,course,uid);
+ const units=state.units.filter(u=>unitAllowed(a,u.unit,['catalog','exams'],now)&&a.runtime.engine.examPolicyFingerprints.has(String(u.unit)));
+ const limit=a.account.profile?.limits.examAttempts??null;
+ for(const u of units){if(limit!==null){u.tries=u.tries?Math.min(u.tries,limit):limit;u.available=u.available&&limit>0&&u.lastAttempt<limit}}
+ const ids=new Set(units.map(v=>v.unit));
+ return {units,recent:state.recent.filter(r=>ids.has(r.unit)),totalAttempts:units.reduce((n,u)=>n+Number(u.attempts),0),passedUnits:units.filter(u=>u.passed).length};
 }

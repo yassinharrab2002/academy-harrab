@@ -49,7 +49,9 @@ export function verifyCandidate(row){
  }
  const tracks=[...nodes.values()].filter(n=>n.kind==='track'),legacyFingerprints=new Map();
  if(s.schema===2){if(!Array.isArray(s.legacyFingerprints)||s.legacyFingerprints.length>6000)fail('RELEASE_FINGERPRINT_INVALID',503);for(const r of s.legacyFingerprints){if(typeof r.id!=='string'||legacyFingerprints.has(r.id)||!/^[a-f0-9]{64}$/.test(r.digest))fail('RELEASE_FINGERPRINT_INVALID',503);legacyFingerprints.set(r.id,r.digest)}if([...source.keys()].some(id=>!legacyFingerprints.has(id)))fail('RELEASE_FINGERPRINT_INVALID',503)}
- return {id:row.id,digest:row.digest,schema:s.schema,settings:s.settings,nodes,source,units,tracks,profiles,legacyPlans,nativePlans,legacyFingerprints,trackFor};
+ const fingerprintMap=values=>{const map=new Map();if(!Array.isArray(values)||values.length>500)fail('RELEASE_FINGERPRINT_INVALID',503);for(const r of values){if(!/^(0|[1-9][0-9]{0,2})$/.test(r.id)||map.has(r.id)||!/^[a-f0-9]{64}$/.test(r.digest))fail('RELEASE_FINGERPRINT_INVALID',503);map.set(r.id,r.digest)}return map};
+ const projectFingerprints=fingerprintMap(s.projectFingerprints??[]),examPolicyFingerprints=fingerprintMap(s.examPolicyFingerprints??[]);
+ return {id:row.id,digest:row.digest,schema:s.schema,settings:s.settings,nodes,source,units,tracks,profiles,legacyPlans,nativePlans,legacyFingerprints,projectFingerprints,examPolicyFingerprints,trackFor};
 }
 export function effectiveProfile(engine,{user,legacyPlan,assignment=null,now}){
  if(!user||typeof user.id!=='string'||!user.id||user.blocked!==0||!int(now)||!int(Number(user.expires)))return {reason:'ACCOUNT_UNAVAILABLE'};
@@ -154,7 +156,7 @@ export async function readAccessPreview(db,ownerUid,uid,releaseId,now){
 }
 // During incremental integration no legacy learning operation may run under an enabled V2 flag.
 // Explicit account/support/recovery operations are independent of learning entitlements.
-const integratedLearning=new Set(['dashboard','roadmap','learn','api/time','api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress']);
+const integratedLearning=new Set(['dashboard','roadmap','learn','api/time','api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress','exams','portfolio','lab','api/v2/assessment/start','api/v2/assessment/submit','api/v2/project','api/v2/drafts','api/v2/project-review']);
 const nonLearning=new Set(['account','settings','notifications','help','api/me','api/help','api/request','portal.js','gate.js']);
 export function learningRuntimeHeld(config,path,admin){
  return config.enabled===true&&admin!==true&&!nonLearning.has(path)&&(config.engine?.schema!==2||!integratedLearning.has(path));

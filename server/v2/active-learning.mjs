@@ -46,7 +46,7 @@ export function activeLessonView(engine,n,base,edit,locale){
 const queryRows=async(tx,sql,...args)=>(await (args.length?tx.prepare(sql).bind(...args):tx.prepare(sql)).all()).results;
 const txFn=(db,fn)=>{if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);return db.withTransaction(fn)};
 async function activityRows(tx,uid){return queryRows(tx,"SELECT kind,item,value,stamp FROM activity WHERE uid=? AND kind IN ('done','practice','last','goal') ORDER BY stamp DESC,item LIMIT 12003",uid)}
-async function metadataContext(tx,uid,now){
+export async function metadataContext(tx,uid,now){
  const held=await tx.prepare('SELECT enabled,revision FROM v2_access_config WHERE singleton FOR SHARE').first();
  const runtime=await readRuntimeConfig(tx);
  if(!held||!runtime.enabled||Number(held.revision)!==runtime.revision)fail('RUNTIME_CHANGED',503);
@@ -69,7 +69,9 @@ export async function activeLearningSummary(db,uid,now,locale){
   const permittedUnits=new Set(model.units.map(u=>u.nodeId)),legacyUnits=[...c.runtime.engine.units].filter(([_,n])=>permittedUnits.has(n.id)).map(([i])=>Number(i));
   const exams=await queryRows(tx,'SELECT unit,count(*)::int attempts,bool_or(score>=threshold) passed FROM attempts WHERE uid=? GROUP BY unit',uid);
   const eligible=exams.filter(x=>legacyUnits.includes(x.unit)),goal=Number(activity.find(r=>r.kind==='goal'&&r.item==='weekly')?.value);
-  return {...model,partialRuntime:true,percent:model.total?Math.round(model.completed/model.total*100):0,completeUnits:model.units.filter(u=>u.status==='complete').length,day:base.day,admin:false,plan:c.account.key==='free'?null:c.account.key??null,accountReason:c.account.reason??null,daily:{limitSeconds:c.account.profile?.limits.dailyMinutes===null?null:(c.account.profile?.limits.dailyMinutes??0)*60,spentSeconds:daily,remainingSeconds:budget.daily===null?null:Math.max(0,budget.daily),monthlyRemaining:budget.monthly===null?null:Math.max(0,budget.monthly),effectiveRemaining:budget.remaining===null?null:Math.max(0,budget.remaining)},week,weekMinutes:Math.floor(week.reduce((n,x)=>n+x.seconds,0)/60),goal:Number.isInteger(goal)&&goal>0&&goal<=10080?goal:null,assessment:{attempts:eligible.reduce((n,r)=>n+r.attempts,0),passedUnits:eligible.filter(r=>r.passed).length},canStudy:model.canStudy&&(budget.remaining===null||budget.remaining>0)};
+  const any=features=>c.runtime.engine.tracks.some(t=>features.every(k=>runtimeDecision(c.runtime.engine,c.account,c.restrictions,k,'track',t.id,now).allowed)),mapped=features=>[...c.runtime.engine.units.keys()].some(id=>features.every(k=>runtimeDecision(c.runtime.engine,c.account,c.restrictions,k,'legacy_unit',id,now).allowed));
+ const availableTools=['/help',...(any(['catalog','lab'])?['/lab']:[]),...(mapped(['catalog','exams'])?['/exams']:[]),...(mapped(['catalog','projects','lab'])?['/portfolio']:[])];
+ return {...model,partialRuntime:true,availableTools,percent:model.total?Math.round(model.completed/model.total*100):0,completeUnits:model.units.filter(u=>u.status==='complete').length,day:base.day,admin:false,plan:c.account.key==='free'?null:c.account.key??null,accountReason:c.account.reason??null,daily:{limitSeconds:c.account.profile?.limits.dailyMinutes===null?null:(c.account.profile?.limits.dailyMinutes??0)*60,spentSeconds:daily,remainingSeconds:budget.daily===null?null:Math.max(0,budget.daily),monthlyRemaining:budget.monthly===null?null:Math.max(0,budget.monthly),effectiveRemaining:budget.remaining===null?null:Math.max(0,budget.remaining)},week,weekMinutes:Math.floor(week.reduce((n,x)=>n+x.seconds,0)/60),goal:Number.isInteger(goal)&&goal>0&&goal<=10080?goal:null,assessment:{attempts:eligible.reduce((n,r)=>n+r.attempts,0),passedUnits:eligible.filter(r=>r.passed).length},canStudy:model.canStudy&&(budget.remaining===null||budget.remaining>0)};
  });
 }
 export async function activeReaderCatalog(db,uid,now,locale){

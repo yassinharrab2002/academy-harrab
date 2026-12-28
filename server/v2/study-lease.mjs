@@ -22,9 +22,9 @@ export function allowanceBudget(profile,daily,monthly){
 }
 const matching=(lease,r,account,day,meter,now)=>lease&&lease.release_id===r.engine.id&&Number(lease.config_revision)===r.revision&&lease.profile_key===account.key&&Number(lease.profile_revision)===account.profile.revision&&lease.local_day===day&&Number(lease.until_at)===Number(meter.until)&&int(Number(lease.allocated_seconds),1,15)&&Number(lease.issued_at)<=now&&Number(lease.until_at)===Number(lease.issued_at)+Number(lease.allocated_seconds)&&Number(meter.spent)>=Number(lease.allocated_seconds);
 // Extend only as each active learner route is integrated. Do not charge for held tools.
-const grantFeatures=['catalog','lesson_read'];
+const grantFeatures=['catalog','lesson_read','exams','projects','lab','drafts'];
 function hasLearningGrant(engine,account,restrictions,now){
- return engine.tracks.some(track=>grantFeatures.some(feature=>runtimeDecision(engine,account,restrictions,feature,'track',track.id,now).allowed));
+ return engine.tracks.some(track=>runtimeDecision(engine,account,restrictions,'catalog','track',track.id,now).allowed&&grantFeatures.some(feature=>runtimeDecision(engine,account,restrictions,feature,'track',track.id,now).allowed));
 }
 async function context(tx,uid,now){
  if(typeof uid!=='string'||!uid||uid.length>256)fail('ACCOUNT_UNAVAILABLE',403);

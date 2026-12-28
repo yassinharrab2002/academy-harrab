@@ -20,7 +20,7 @@ export async function nativeTrackChoices(db){
  if(results.length>500)fail('TRACK_LIMIT');
  return results.map(r=>({id:r.id,label:(r.title_ar||r.title_en).slice(0,160)+' · Academy 2.0'}));
 }
-export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks=[],legacyFingerprints=null}){
+export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks=[],legacyFingerprints=null,projectFingerprints=[],examPolicyFingerprints=[]}){
  const blockers=new Set(),note=x=>blockers.add(x);
  const active=sorted(nodes.filter(n=>n.archived===false),'id');
  const ids=new Map(active.map(n=>[n.id,n])),children=new Map(),positions=new Set(),linked=new Set();
@@ -66,12 +66,13 @@ export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inve
  }
  if(!/^[a-f0-9]{64}$/.test(legacyDigest||''))note('LEGACY_FINGERPRINT_REQUIRED');
  const snapshot={schema:legacyFingerprints===null?1:2,settings,legacyDigest,importLinks:sorted(importLinks,'node_id'),nodes:active,plans:native,legacyPlans:legacy,policies};
- if(legacyFingerprints!==null){const fingerprints=new Map(legacyFingerprints.map(v=>[v.id,v.digest]));if(fingerprints.size!==legacyFingerprints.length||[...linked].some(id=>!(/^[a-f0-9]{64}$/.test(fingerprints.get(id)??''))))note('LEGACY_LESSON_FINGERPRINT_REQUIRED');snapshot.legacyFingerprints=sorted(legacyFingerprints,'id')}
+ if(legacyFingerprints!==null){const fingerprints=new Map(legacyFingerprints.map(v=>[v.id,v.digest]));if(fingerprints.size!==legacyFingerprints.length||[...linked].some(id=>!(/^[a-f0-9]{64}$/.test(fingerprints.get(id)??''))))note('LEGACY_LESSON_FINGERPRINT_REQUIRED');snapshot.legacyFingerprints=sorted(legacyFingerprints,'id');snapshot.projectFingerprints=sorted(projectFingerprints,'id');snapshot.examPolicyFingerprints=sorted(examPolicyFingerprints,'id')}
  if(Buffer.byteLength(canonical(snapshot))>10*1024*1024)note('RELEASE_SIZE_LIMIT');
  const report={ready:blockers.size===0,blockers:[...blockers].sort(),counts,legacyLessons:visible.size,unmappedLegacyLessons:missing,requiredProfiles:expected.size,configuredProfiles:policies.length};
  return {report,snapshot,digest:report.ready?snapshotDigest(snapshot):null};
 }
-async function collect(tx,parts){
+async function collect(tx,course){
+ const parts=Array.isArray(course)?course:course.parts,projects=Array.isArray(course)?{}:course.projects??{};
  const rows=async sql=>(await tx.prepare(sql).all()).results;
  const bounded=async(sql,max)=>{const r=await rows(sql+' LIMIT '+(max+1));if(r.length>max)fail('RELEASE_INVENTORY_LIMIT');return r};
  const importLinks=await bounded('SELECT node_id,source_kind,source_key FROM v2_curriculum_import_links ORDER BY node_id',2000);
@@ -81,17 +82,20 @@ async function collect(tx,parts){
  const profiles=await bounded('SELECT profile_key,plan_id,draft_plan_id,revision,published,all_tracks,daily_minutes,monthly_minutes,exam_attempts FROM v2_entitlement_profiles ORDER BY profile_key',1001);
  const features=await bounded('SELECT profile_key,feature_key,enabled FROM v2_feature_rules ORDER BY profile_key,feature_key',10010);
  const tracks=await bounded('SELECT profile_key,track_id FROM v2_track_rules ORDER BY profile_key,track_id',25000);
- const legacy=await bounded("SELECT kind,id,data FROM records WHERE kind IN ('plan','lesson','track','settings') ORDER BY kind,id",6500);
- const legacyPlans=[],edits=[],lessonEdits=new Map();
+ const legacy=await bounded("SELECT kind,id,data FROM records WHERE kind IN ('plan','lesson','track','unit','settings','project','exam') ORDER BY kind,id",6500);
+ const legacyPlans=[],edits=[],lessonEdits=new Map(),projectEdits=new Map(),examPolicies=new Map();
  for(const row of legacy){
   let j;try{j=JSON.parse(row.data)}catch{fail('INVALID_LEGACY_RECORD')}
   if(row.kind==='plan')legacyPlans.push({id:row.id,active:j.active===true});
   if(row.kind==='lesson'){edits.push({id:row.id,title:j.title,unit:j.unit,hidden:j.hidden});lessonEdits.set(row.id,j)}
+  if(row.kind==='project')projectEdits.set(row.id,j);if(row.kind==='exam')examPolicies.set(row.id,j);
  }
  for(const p of profiles){p.feature_rows=features.filter(r=>r.profile_key===p.profile_key);p.track_rows=tracks.filter(r=>r.profile_key===p.profile_key)}
- const inventory=currentLessonInventory(parts,edits),legacyDigest=snapshotDigest({parts,legacy}),original=new Map(parts.flat().map(l=>[l.id,l]));
+ const inventory=currentLessonInventory(parts,edits),legacyDigest=snapshotDigest({parts,legacy,projects}),original=new Map(parts.flat().map(l=>[l.id,l]));
  const legacyFingerprints=inventory.filter(l=>!l.hidden).map(l=>({id:l.id,digest:legacyLessonFingerprint(original.get(l.id),lessonEdits.get(l.id))}));
- return examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks,legacyFingerprints});
+ const projectFingerprints=Object.keys(projects).filter(id=>/^(0|[1-9][0-9]{0,2})$/.test(id)&&projects[id]&&(projectEdits.get(id)?.hidden??projects[id].hidden)!==true).map(id=>({id,digest:legacyLessonFingerprint(projects[id],projectEdits.get(id))}));
+ const examPolicyFingerprints=parts.map((_,i)=>({id:String(i),digest:snapshotDigest(examPolicies.get(String(i))??{})}));
+ return examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks,legacyFingerprints,projectFingerprints,examPolicyFingerprints});
 }
 export async function reviewRelease(db,actor,parts,input=null){
  if(typeof actor!=='string'||!actor||actor.length>256)fail('OWNER_REQUIRED',403);

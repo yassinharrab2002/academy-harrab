@@ -1,10 +1,11 @@
+import {activeLabPolicy} from './v2/active-tools.mjs'
 import {activeLearningSummary,activeReaderCatalog,activeReaderLesson,activeReaderProgress} from './v2/active-learning.mjs'
 import {reserveV2StudyLease} from './v2/study-lease.mjs'
 import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
 import {renderAccessPreview} from './v2/access-preview-ui.mjs'
-import {projectId,projectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
+import {projectId,projectOverview,activeProjectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
 import {renderProjectOverview,projectOverviewScript,renderProjectSession,projectSessionScript,projectCSS} from './v2/project-ui.mjs'
-import {assessmentOverview,startAssessment,submitAssessment} from './v2/assessment.mjs'
+import {assessmentOverview,activeAssessmentOverview,startAssessment,submitAssessment} from './v2/assessment.mjs'
 import {renderAssessmentCenter,assessmentScript,assessmentCSS} from './v2/assessment-ui.mjs'
 import {renderPythonLab,pythonLabScript,pythonLabCSS} from './v2/lab-ui.mjs'
 import {validateLessonId,projectLesson,readerCatalog,validateReaderProgress} from './v2/lesson-reader.mjs'
@@ -296,9 +297,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   if([...url.searchParams.keys()].some(k=>k!=='lang'))fail('طلب غير صالح',400)
   if(post){
    if(!path.startsWith('api/'))fail('طريقة غير مقبولة',405)
-   return json({success:true,data:await reviewRelease(db,id,C.parts,body)})
+   return json({success:true,data:await reviewRelease(db,id,C,body)})
   }
-  const state=await reviewRelease(db,id,C.parts)
+  const state=await reviewRelease(db,id,C)
   if(path.startsWith('api/'))return json(state)
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
   return send(head+'<title>Academy 2.0 | Release review</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderReleaseReview(state,locale)+'</main><script src="/academy-v2-release.js" defer></script></body></html>')
@@ -490,7 +491,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='library')return send(library(await titles(),url.searchParams.get('q')||'',await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('ref_read','ref_star')",id)))
  if(path==='portfolio'){
  if(post)fail('طريقة غير مقبولة',405)
- const state=await projectOverview(db,C,id),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ let state;try{state=runtime?.enabled?await activeProjectOverview(db,C,id,now):await projectOverview(db,C,id)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
  return send(head+'<title>Academy Harrab | Projects</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-project.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderProjectOverview(state,locale)+'</main><script src="/academy-v2-projects.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
  }
  if(path==='dashboard'||path==='roadmap'){
@@ -551,7 +553,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='certificates'){const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first();return send(certificateCenter(await rows('SELECT unit,score,threshold FROM attempts WHERE uid=?',id),record?JSON.parse(record.data):null))}
  if(path==='exams'){
  if(post)fail('طريقة غير مقبولة',405)
- const state=await assessmentOverview(db,C,id),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ let state;try{state=runtime?.enabled?await activeAssessmentOverview(db,C,id,now):await assessmentOverview(db,C,id)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
  return send(head+'<title>Academy Harrab | Assessment center</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-assessment.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderAssessmentCenter(state,locale)+'</main><script src="/academy-v2-assessment.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
  }
  if(path==='study')return send(studyPage(await titles(),await history(),await week(false),await rows('SELECT item,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC',id)))
@@ -696,8 +699,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(post)fail('طريقة غير مقبولة',405)
  const project=url.searchParams.get('project')
  if(project!==null){if(url.searchParams.getAll('project').length!==1)fail('مشروع غير صالح');try{projectId(C,project)}catch{fail('المشروع غير متاح',404)}}
+ let labPolicy={canSave:true};if(runtime?.enabled){try{labPolicy=await activeLabPolicy(db,id,project,now)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
- return send(head+'<title>Academy Harrab | Python Lab</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-lab.css"><link rel="stylesheet" href="/academy-v2-project.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderProjectSession(locale,project)+renderPythonLab(locale)+'</main><script src="/academy-v2-lab.js" defer></script><script src="/academy-v2-project-session.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ return send(head+'<title>Academy Harrab | Python Lab</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-lab.css"><link rel="stylesheet" href="/academy-v2-project.css"></head><body>'+nav(true)+'<main class="wrap portal">'+(project!==null||labPolicy.canSave?renderProjectSession(locale,project,labPolicy.canSave):'')+renderPythonLab(locale)+'</main><script src="/academy-v2-lab.js" defer></script><script src="/academy-v2-project-session.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
  }
  if(path==='learn'){
  if(post)fail('طريقة غير مقبولة',405)
@@ -715,11 +719,11 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  const meter=await used()
- if(!admin&&(!meter||!Number.isSafeInteger(Number(meter.until))||!Number.isSafeInteger(Number(meter.spent))||meter.until<=now||meter.spent<0||meter.spent>limit))fail('ابدأ جلسة الدراسة من حسابك',402)
+ if(!admin&&!runtime?.enabled&&(!meter||!Number.isSafeInteger(Number(meter.until))||!Number.isSafeInteger(Number(meter.spent))||meter.until<=now||meter.spent<0||meter.spent>limit))fail('ابدأ جلسة الدراسة من حسابك',402)
  if(['api/v2/project','api/v2/drafts','api/v2/project-review'].includes(path)){
  try{
   if(url.searchParams.getAll('id').length!==1)fail('معرف غير صالح',400)
-  const ctx={actor:id,admin,day,now}
+  const ctx={actor:id,admin,day,now,active:runtime?.enabled===true}
   if(path==='api/v2/project'){if(post)fail('طريقة غير مقبولة',405);return json(await ownProject(db,C,ctx,key))}
   if(path==='api/v2/project-review'){if(!post)fail('طريقة غير مقبولة',405);return json(await recordProjectReview(db,C,ctx,key,body))}
   return json(await ownDraft(db,C,ctx,key,post?body:null))
@@ -728,7 +732,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(['api/v2/assessment/start','api/v2/assessment/submit'].includes(path)){
  if(!post)fail('طريقة غير مقبولة',405)
  try{
-  const context={actor:id,admin,day,now}
+  const context={actor:id,admin,day,now,active:runtime?.enabled===true}
   return json(await (path.endsWith('/start')?startAssessment(db,C,context,body):submitAssessment(db,C,context,body)))
  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }

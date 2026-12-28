@@ -1,3 +1,4 @@
+import {assertActiveProject,requireUnit,trackAllowed,unitAllowed,activeToolMetadata} from './active-tools.mjs';
 import {createHash} from 'node:crypto';
 import {DraftPolicyError} from './draft-policy.mjs';
 import {verifyStudyActor} from './assessment.mjs';
@@ -21,24 +22,26 @@ export function draftSnapshot(raw){
  const values=parse(text);if(!Array.isArray(values)||values.length>3||values.some(v=>!v||typeof v.code!=='string'||v.code.length>12000||!Number.isSafeInteger(v.at)||v.at<0))fail('INVALID_DRAFT_RECORD');
  return {revision:hash(text),versions:values.map(v=>({code:v.code,at:v.at}))};
 }
-async function loadProject(tx,course,id){
+async function loadProject(tx,course,id,access,now){
  projectId(course,id);
  const row=await tx.prepare("SELECT data FROM records WHERE kind='project' AND id=? FOR SHARE").bind(id).first();
- return projectView(course,id,row?parse(row.data):{});
+ const edit=row?parse(row.data):null;
+ if(access)assertActiveProject(access,course,id,edit,now);
+ return projectView(course,id,edit??{});
 }
-async function authorizeItem(tx,course,item){
- if(item==='lab')return;
- if(typeof item==='string'&&/^p(?:0|[1-9][0-9]{0,2})$/.test(item)){await loadProject(tx,course,item.slice(1));return}
+async function authorizeItem(tx,course,item,access,now){
+ if(item==='lab'){if(access&&!trackAllowed(access,['catalog','lab','drafts'],now))fail('DRAFT_SCOPE_DENIED',403);return}
+ if(typeof item==='string'&&/^p(?:0|[1-9][0-9]{0,2})$/.test(item)){await loadProject(tx,course,item.slice(1),access,now);if(access)requireUnit(access,Number(item.slice(1)),['catalog','projects','lab','drafts'],now);return}
  fail('DRAFT_ITEM_UNAVAILABLE',404);
 }
 const transaction=(db,fn)=>{if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);return db.withTransaction(fn)};
 export async function ownProject(db,course,ctx,id){
- return transaction(db,async tx=>{await verifyStudyActor(tx,ctx);const p=await loadProject(tx,course,id);const row=await tx.prepare("SELECT value FROM activity WHERE uid=? AND kind='passed' AND item=?").bind(ctx.actor,id).first();return {...p,selfReviewed:row?.value==='1'}});
+ return transaction(db,async tx=>{const access=await verifyStudyActor(tx,ctx);const p=await loadProject(tx,course,id,access,ctx.now);const row=await tx.prepare("SELECT value FROM activity WHERE uid=? AND kind='passed' AND item=?").bind(ctx.actor,id).first();return {...p,selfReviewed:row?.value==='1'}});
 }
 export async function ownDraft(db,course,ctx,item,input=null){
  if(input!==null&&(!input||Object.keys(input).length!==2||typeof input.code!=='string'||!input.code.trim()||input.code.length>12000||typeof input.expectedRevision!=='string'||!digestRE.test(input.expectedRevision)))fail('INVALID_DRAFT_REQUEST',400);
  return transaction(db,async tx=>{
-  await verifyStudyActor(tx,ctx);await authorizeItem(tx,course,item);
+  const access=await verifyStudyActor(tx,ctx);await authorizeItem(tx,course,item,access,ctx.now);
   const row=await tx.prepare('SELECT versions FROM drafts WHERE uid=? AND item=? FOR UPDATE').bind(ctx.actor,item).first();
   const raw=row?.versions??'[]',current=draftSnapshot(raw);
   if(input===null)return current;
@@ -53,7 +56,7 @@ export async function ownDraft(db,course,ctx,item,input=null){
 export async function recordProjectReview(db,course,ctx,id,input){
  if(!input||Object.keys(input).length!==1||typeof input.reviewed!=='boolean')fail('INVALID_REVIEW_REQUEST',400);
  return transaction(db,async tx=>{
-  await verifyStudyActor(tx,ctx);await loadProject(tx,course,id);
+  const access=await verifyStudyActor(tx,ctx);await loadProject(tx,course,id,access,ctx.now);
   if(input.reviewed)await tx.prepare("INSERT INTO activity VALUES(?,'passed',?,'1',?) ON CONFLICT(uid,kind,item) DO UPDATE SET value=excluded.value,stamp=excluded.stamp").bind(ctx.actor,id,ctx.now).run();
   else await tx.prepare("DELETE FROM activity WHERE uid=? AND kind='passed' AND item=?").bind(ctx.actor,id).run();
   return {selfReviewed:input.reviewed,verifiedGrade:false};
@@ -70,4 +73,11 @@ export async function projectOverview(db,course,actor){
   return {id,unit:Number(id),title:clip(title,160),versions:Number(d?.n??0),updated:d?.updated??null,selfReviewed:passed.some(r=>r.item===id)};
  });
  const lab=drafts.find(x=>x.item==='lab');return {projects,labVersions:Number(lab?.n??0),reviewed:projects.filter(p=>p.selfReviewed).length};
+}
+
+export async function activeProjectOverview(db,course,uid,now){
+ const a=await activeToolMetadata(db,uid,now),state=await projectOverview(db,course,uid);
+ const projects=state.projects.filter(p=>unitAllowed(a,p.unit,['catalog','projects','lab'],now)&&a.runtime.engine.projectFingerprints.has(p.id)).map(p=>{const draftsAllowed=unitAllowed(a,p.unit,['catalog','projects','lab','drafts'],now);return {...p,draftsAllowed,versions:draftsAllowed?p.versions:null,updated:draftsAllowed?p.updated:null}});
+ const labAllowed=trackAllowed(a,['catalog','lab'],now);
+ const labDraftsAllowed=trackAllowed(a,['catalog','lab','drafts'],now);return {projects,reviewed:projects.filter(p=>p.selfReviewed).length,labAllowed,labDraftsAllowed,labVersions:labDraftsAllowed?state.labVersions:null};
 }
