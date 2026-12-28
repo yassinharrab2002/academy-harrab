@@ -131,6 +131,21 @@ CREATE TABLE v2_curriculum_versions (
  saved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(node_id,revision)
 );
+-- One-time source-preserving import into an empty V2 hierarchy.
+CREATE TABLE v2_curriculum_import (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ digest text NOT NULL CHECK(digest ~ '^[a-f0-9]{64}$'),
+ source_digest text NOT NULL CHECK(source_digest ~ '^[a-f0-9]{64}$'),
+ counts jsonb NOT NULL CHECK(jsonb_typeof(counts)='object'),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE v2_curriculum_import_links (
+ node_id text PRIMARY KEY REFERENCES v2_curriculum_nodes(id) ON DELETE RESTRICT,
+ source_kind text NOT NULL CHECK(source_kind IN ('course','track','unit','lesson')),
+ source_key text NOT NULL CHECK(length(source_key) BETWEEN 1 AND 90),
+ UNIQUE(source_kind,source_key)
+);
 -- Platform policy remains a draft; no change to legacy registration or authentication.
 CREATE TABLE v2_platform_settings (
  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
@@ -161,7 +176,7 @@ CREATE TABLE v2_release_candidates (
 CREATE TABLE v2_policy_audit (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
- action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore','platform_settings_draft','release_prepare')),
+ action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore','platform_settings_draft','release_prepare','curriculum_import')),
  target text NOT NULL CHECK(length(target) BETWEEN 1 AND 130),
  prior_revision bigint NOT NULL CHECK(prior_revision>=0),
  next_revision bigint NOT NULL CHECK(next_revision>prior_revision),

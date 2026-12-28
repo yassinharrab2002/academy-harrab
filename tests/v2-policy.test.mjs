@@ -85,7 +85,7 @@ test('actual owner-only service route works against a strictly read-only synthet
  const dir=await mkdtemp(join(tmpdir(),'academy-v2-route-'));
  try{
   await mkdir(join(dir,'v2'));
-  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs','v2/platform-settings.mjs','v2/platform-settings-ui.mjs','v2/release-candidate.mjs','v2/release-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs','v2/platform-settings.mjs','v2/platform-settings-ui.mjs','v2/release-candidate.mjs','v2/release-ui.mjs','v2/curriculum-import.mjs','v2/curriculum-import-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
   const executed=[];
@@ -133,6 +133,8 @@ test('actual owner-only service route works against a strictly read-only synthet
   assert.equal((await serve(new Request(origin+'/api/admin/v2/platform-settings',{method:'POST',headers:{origin:'https://other.example','Content-Type':'application/json'},body:'{}'}),db,owner)).status,403);
   assert.equal((await serve(new Request(origin+'/admin/v2/releases'),db,null)).status,302);
   assert.equal((await serve(new Request(origin+'/api/admin/v2/releases'),db,student)).status,403);
+  assert.equal((await serve(new Request(origin+'/admin/v2/curriculum-import'),db,null)).status,302);
+  assert.equal((await serve(new Request(origin+'/api/admin/v2/curriculum-import'),db,student)).status,403);
   assert.ok(executed.every(sql=>sql.startsWith('SELECT ')));
  }finally{await rm(dir,{recursive:true,force:true})}
 });

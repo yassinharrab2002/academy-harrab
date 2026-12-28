@@ -19,10 +19,11 @@ export async function nativeTrackChoices(db){
  if(results.length>500)fail('TRACK_LIMIT');
  return results.map(r=>({id:r.id,label:(r.title_ar||r.title_en).slice(0,160)+' · Academy 2.0'}));
 }
-export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest}){
+export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks=[]}){
  const blockers=new Set(),note=x=>blockers.add(x);
  const active=sorted(nodes.filter(n=>n.archived===false),'id');
  const ids=new Map(active.map(n=>[n.id,n])),children=new Map(),positions=new Set(),linked=new Set();
+ const imported=new Map(importLinks.map(r=>[r.node_id,r]));
  const visible=new Set(inventory.filter(l=>!l.hidden).map(l=>l.id));
  if(!settings||!Number.isSafeInteger(Number(settings.revision))||Number(settings.revision)<1)note('PLATFORM_SETTINGS_REQUIRED');
  if(active.length===0||!active.some(n=>n.kind==='course'))note('CURRICULUM_REQUIRED');
@@ -32,7 +33,8 @@ export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inve
   if(!idRE.test(n.id)||!Object.hasOwn(parentType,n.kind)||!Number.isSafeInteger(Number(n.revision))||Number(n.revision)<1){note('INVALID_NODE');continue}
   counts[n.kind]++;
   if(n.kind==='course'?n.parent_id!==null:ids.get(n.parent_id)?.kind!==parentType[n.kind])note('PARENT_REQUIRED');
-  if(!n.title_ar?.trim()||!n.title_en?.trim())note('BILINGUAL_TITLE_REQUIRED');
+  const link=imported.get(n.id),legacyFallback=link?.source_kind===n.kind&&(n.kind!=='lesson'||link.source_key===n.source_lesson_id);
+  if(legacyFallback?!n.title_ar?.trim():!n.title_ar?.trim()||!n.title_en?.trim())note('BILINGUAL_TITLE_REQUIRED');
   const position=(n.parent_id??'root')+':'+n.position;if(positions.has(position))note('DUPLICATE_SIBLING_POSITION');positions.add(position);
   if(n.parent_id)children.set(n.parent_id,(children.get(n.parent_id)||0)+1);
   if(n.kind==='lesson'){
@@ -62,7 +64,7 @@ export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inve
   }catch{note('INVALID_PLAN_POLICY')}
  }
  if(!/^[a-f0-9]{64}$/.test(legacyDigest||''))note('LEGACY_FINGERPRINT_REQUIRED');
- const snapshot={schema:1,settings,legacyDigest,nodes:active,plans:native,legacyPlans:legacy,policies};
+ const snapshot={schema:1,settings,legacyDigest,importLinks:sorted(importLinks,'node_id'),nodes:active,plans:native,legacyPlans:legacy,policies};
  if(Buffer.byteLength(canonical(snapshot))>10*1024*1024)note('RELEASE_SIZE_LIMIT');
  const report={ready:blockers.size===0,blockers:[...blockers].sort(),counts,legacyLessons:visible.size,unmappedLegacyLessons:missing,requiredProfiles:expected.size,configuredProfiles:policies.length};
  return {report,snapshot,digest:report.ready?snapshotDigest(snapshot):null};
@@ -70,6 +72,7 @@ export function examineCandidate({settings,nodes,plans,profiles,legacyPlans,inve
 async function collect(tx,parts){
  const rows=async sql=>(await tx.prepare(sql).all()).results;
  const bounded=async(sql,max)=>{const r=await rows(sql+' LIMIT '+(max+1));if(r.length>max)fail('RELEASE_INVENTORY_LIMIT');return r};
+ const importLinks=await bounded('SELECT node_id,source_kind,source_key FROM v2_curriculum_import_links ORDER BY node_id',2000);
  const settings=await tx.prepare('SELECT revision,registration,availability,catalog,default_locale,notice_ar,notice_en FROM v2_platform_settings WHERE singleton').first();
  const nodes=await bounded('SELECT id,kind,parent_id,position,source_lesson_id,title_ar,title_en,summary_ar,summary_en,body_ar,body_en,example_code,exercise_ar,exercise_en,archived,revision FROM v2_curriculum_nodes WHERE archived=false ORDER BY id',2000);
  const plans=await bounded('SELECT id,name,description,currency,price_minor,duration_days,archived,revision FROM v2_plan_drafts WHERE archived=false ORDER BY id',500);
@@ -85,7 +88,7 @@ async function collect(tx,parts){
  }
  for(const p of profiles){p.feature_rows=features.filter(r=>r.profile_key===p.profile_key);p.track_rows=tracks.filter(r=>r.profile_key===p.profile_key)}
  const inventory=currentLessonInventory(parts,edits),legacyDigest=snapshotDigest({parts,legacy});
- return examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest});
+ return examineCandidate({settings,nodes,plans,profiles,legacyPlans,inventory,legacyDigest,importLinks});
 }
 export async function reviewRelease(db,actor,parts,input=null){
  if(typeof actor!=='string'||!actor||actor.length>256)fail('OWNER_REQUIRED',403);

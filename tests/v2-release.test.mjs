@@ -24,6 +24,14 @@ test('incomplete hierarchy, removed legacy lesson and obsolete track IDs block p
  const b=examineCandidate({...data,nodes:[...nodes.slice(0,3),newLesson]});
  assert.ok(b.report.blockers.includes('LESSON_CONTENT_REQUIRED'));assert.ok(b.report.blockers.includes('BILINGUAL_TITLE_REQUIRED'));
 });
+test('legacy translation fallback applies only to matching imported provenance',()=>{
+ const n=nodes.map(x=>({...x,title_en:''}));
+ assert.ok(examineCandidate({...data,nodes:n}).report.blockers.includes('BILINGUAL_TITLE_REQUIRED'));
+ const links=n.map(x=>({node_id:x.id,source_kind:x.kind,source_key:x.source_lesson_id??'legacy'}));
+ assert.equal(examineCandidate({...data,nodes:n,importLinks:links}).report.ready,true);
+ links[3].source_key='wrong';
+ assert.ok(examineCandidate({...data,nodes:n,importLinks:links}).report.blockers.includes('BILINGUAL_TITLE_REQUIRED'));
+});
 test('policy missing feature rows or active plan policy is denied',()=>{
  const r=examineCandidate({...data,legacyPlans:[{id:'paid',active:true}],profiles:[{...profile,feature_rows:feature_rows.slice(1),track_rows}]});
  assert.ok(r.report.blockers.includes('PLAN_POLICY_REQUIRED'));assert.ok(r.report.blockers.includes('INVALID_PLAN_POLICY'));
@@ -41,6 +49,7 @@ function fixture({failAudit=false,enabled=false}={}){
    if(sql.startsWith('SELECT id FROM v2_release_candidates'))return pending;
    throw Error(sql);
   },async all(){
+   if(sql.includes('FROM v2_curriculum_import_links'))return {results:[]};
    if(sql.includes('FROM v2_curriculum_nodes'))return {results:structuredClone(nodes)};
    if(sql.includes('FROM v2_plan_drafts'))return {results:[]};
    if(sql.includes('FROM v2_entitlement_profiles'))return {results:[{...profile}]};

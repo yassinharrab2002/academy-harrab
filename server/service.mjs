@@ -1,3 +1,5 @@
+import {curriculumImport} from './v2/curriculum-import.mjs'
+import {renderCurriculumImport,curriculumImportScript} from './v2/curriculum-import-ui.mjs'
 import {nativeTrackChoices,reviewRelease} from './v2/release-candidate.mjs'
 import {renderReleaseReview,releaseReviewScript} from './v2/release-ui.mjs'
 import {readPlatformSettings,savePlatformSettings} from './v2/platform-settings.mjs'
@@ -175,6 +177,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
+ if(path==='academy-v2-import.js')return send(curriculumImportScript,'text/javascript')
  if(path==='academy-v2-release.js')return send(releaseReviewScript,'text/javascript')
  if(path==='academy-v2-platform-settings.js')return send(platformSettingsScript,'text/javascript')
  if(path==='academy-v2-curriculum.js')return send(curriculumEditorScript,'text/javascript')
@@ -210,7 +213,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
@@ -230,6 +233,20 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(['admin/v2/curriculum-import','api/admin/v2/curriculum-import'].includes(path)){
+ if(!admin||user.blocked)fail('للإدارة فقط',403)
+ try{
+  if([...url.searchParams.keys()].some(k=>k!=='lang'))fail('طلب غير صالح',400)
+  if(post){
+   if(!path.startsWith('api/'))fail('طريقة غير مقبولة',405)
+   return json({success:true,data:await curriculumImport(db,id,C,body)})
+  }
+  const state=await curriculumImport(db,id,C)
+  if(path.startsWith('api/'))return json(state)
+  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+  return send(head+'<title>Academy 2.0 | Import studio</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderCurriculumImport(state,locale)+'</main><script src="/academy-v2-import.js" defer></script></body></html>')
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(['admin/v2/releases','api/admin/v2/releases'].includes(path)){
  if(!admin||user.blocked)fail('للإدارة فقط',403)
