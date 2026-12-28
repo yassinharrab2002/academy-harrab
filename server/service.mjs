@@ -1,3 +1,5 @@
+import {ownDeveloperProfile,saveDeveloperProfile,publicDeveloperProfile} from './product/developer-profile.mjs';
+import {renderPrivateCareer,renderPublicCareer,careerScript,careerCSS} from './product/developer-profile-ui.mjs';
 import {readLearnerInsights} from './product/learner-insights.mjs';
 import {renderProductDashboard,productDashboardCSS} from './product/learner-dashboard.mjs';
 import {renderStudioOperations,studioOperationsScript} from './studio-operations.mjs';
@@ -202,6 +204,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-product-dashboard.css')return send(productDashboardCSS,'text/css')
+ if(path==='academy-career.css')return send(careerCSS,'text/css')
+ if(path==='academy-career.js')return send(careerScript,'text/javascript')
  if(path==='academy-studio.js')return send(studioScript,'text/javascript')
  if(path==='academy-studio-operations.js')return send(studioOperationsScript,'text/javascript')
  if(path==='academy-v2-support.js')return send(supportScript,'text/javascript')
@@ -241,6 +245,12 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   return send(head+`<title>${locale==='en'?'Local Python practice':'تدريب بايثون المحلي'} | Academy Harrab</title></head><body>${nav(!!identity)}<main class="wrap portal">${localPractice(locale)}</main>${ecosystemFooter(locale)}<script src="/practice.js" defer></script></body></html>`)
  }
 
+ if(path.startsWith('u/')){
+  if(post)fail('طريقة غير مقبولة',405);
+  const profile=await publicDeveloperProfile(db,path.slice(2));
+  if(!profile)fail('Profile unavailable',404);
+  return send(renderPublicCareer(profile,locale));
+ }
  if(['style.css','modern.css','portal.css','hero.svg','sky.svg'].includes(path))return send(assets[path],path.endsWith('svg')?'image/svg+xml':'text/css')
  if(path==='robots.txt')return send('User-agent: *\nAllow: /$\nAllow: /courses$\nAllow: /about$\nAllow: /practice$\nDisallow: /api/\nDisallow: /learn\nDisallow: /account\nDisallow: /admin\nSitemap: '+url.origin+'/sitemap.xml','text/plain')
  if(path==='sitemap.xml')return send(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/','/courses','/about','/practice'].map(p=>'<url><loc>'+esc(url.origin+p)+'</loc></url>').join('')}</urlset>`,'application/xml')
@@ -268,7 +278,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return ['learn','lab','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return ['learn','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  verifiedOwner=admin
@@ -299,6 +309,17 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
+ }
+ if(path==='api/product/profile'){
+  try{if(post)return json({success:true,data:await saveDeveloperProfile(db,id,body,now)});return json(await ownDeveloperProfile(db,id))}
+  catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ if(path==='profile'){
+  if(post)fail('طريقة غير مقبولة',405);
+  const profile=await ownDeveloperProfile(db,id);
+  let learning=null;try{learning=runtime?.enabled?await activeLearningSummary(db,id,now,locale):await readLearningModel(db,{id,course:C,limit,admin,plan,day,spent:(await used())?.spent||0})}catch(e){if(!(e instanceof DraftPolicyError))throw e}
+  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+  return send(head+'<title>Academy | '+(locale==='en'?'My developer profile':'ملفي المهني')+'</title><link rel="stylesheet" href="/academy-career.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderPrivateCareer(profile,learning,locale)+'</main><script defer src="/academy-career.js"></script></body></html>');
  }
  const controlPage=(title,html)=>send((locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top)+'<title>'+esc(title)+' | Academy Harrab</title></head><body>'+nav(true)+'<main class="wrap portal">'+html+'</main><script src="/academy-v2-release-control.js" defer></script>'+ecosystemFooter(locale)+'</body></html>');
  if(path==='api/admin/v2/student-controls'){

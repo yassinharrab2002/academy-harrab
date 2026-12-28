@@ -67,7 +67,7 @@ if not re.fullmatch("[a-fA-F0-9]{64}",key):raise SystemExit("ACADEMY_COURSE_KEY_
 p=pathlib.Path(sys.argv[1]);db=sys.argv[2];admin=secrets.token_hex(24);runtime=secrets.token_hex(24)
 (p/"pg.env").write_text("POSTGRES_USER=academy_ci_admin\nPOSTGRES_PASSWORD="+admin+"\nPOSTGRES_DB=postgres\n")
 (p/"role.sql").write_text("CREATE ROLE academy_ci_runtime LOGIN NOSUPERUSER NOCREATEROLE NOBYPASSRLS PASSWORD "+chr(39)+runtime+chr(39)+";\n")
-for label in ["legacy","deployment","activation","curriculum"]:
+for label in ["legacy","deployment","activation","curriculum","profile"]:
  (p/(label+".env")).write_text("COURSE_KEY="+key+"\nACADEMY_TOTP_KEY="+secrets.token_hex(32)+"\nTEST_DATABASE_URL=postgresql://academy_ci_runtime:"+runtime+"@"+db+":5432/academy_test_"+label+"\nTEST_BOOTSTRAP_URL=postgresql://academy_ci_admin:"+admin+"@"+db+":5432/postgres\n")
 ' "$tmp" "$db"
 echo ACADEMY_ISOLATED_CREDENTIALS_READY
@@ -97,7 +97,7 @@ run(){
  label=$1;shift
  docker run --rm --network "$network" --env-file "$tmp/$label.env" --memory 1100m --memory-swap 1400m --cpus 1 --mount "type=bind,src=$src/tests,dst=/app/tests,readonly" --entrypoint node "$image" "$@"
 }
-run legacy --test tests/academy-redesign.test.mjs tests/ecosystem-ui.test.mjs tests/workspace-redesign.test.mjs tests/studio-v3.test.mjs tests/product-p01.test.mjs
+run legacy --test tests/academy-redesign.test.mjs tests/ecosystem-ui.test.mjs tests/workspace-redesign.test.mjs tests/studio-v3.test.mjs tests/product-p01.test.mjs tests/product-p02.test.mjs
 echo ACADEMY_WORKSPACE_UI_REGRESSION_OK
 run legacy tests/test-academy.mjs
 echo ACADEMY_REAL_ENCRYPTED_CURRICULUM_TESTS_OK
@@ -107,4 +107,6 @@ run activation tests/v2-activation-postgres.mjs
 echo ACADEMY_REAL_RELEASE_ACTIVATION_TESTS_OK
 run curriculum tests/v2-real-curriculum.mjs
 echo ACADEMY_REAL_FULL_CURRICULUM_ACTIVATION_OK
+run profile tests/product-profile-postgres.mjs
+echo ACADEMY_PRODUCT_PROFILE_ACCEPTANCE_OK
 echo ACADEMY_V2_ISOLATED_ACCEPTANCE_OK

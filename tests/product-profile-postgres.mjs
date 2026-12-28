@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {serve} from '../server/service.mjs';
+import {openDatabase,adapter} from '../server/database.mjs';
+import {emptyDeveloperProfile,ownDeveloperProfile,saveDeveloperProfile,publicDeveloperProfile} from '../server/product/developer-profile.mjs';
+const url=process.env.TEST_DATABASE_URL,bootstrap=process.env.TEST_BOOTSTRAP_URL;if(!url||new URL(url).pathname!=='/academy_test_profile')throw Error('Refusing non-isolated Academy profile database');
+const pool=await openDatabase(url,bootstrap),db=adapter(pool),now=1798000000;
+const body={...emptyDeveloperProfile(),slug:'sample-coder',displayName:'Student A',headline:'Learning Python',bio:'Example',skills:['Python'],projects:[{id:'',title:'Public project',summary:'example',url:'https://github.com/example/demo',public:true},{id:'',title:'PRIVATE-PROJECT',summary:'private',url:'',public:false}],githubUsername:'example',showGithub:false,showCertificate:false,isPublic:false};
+const reason=code=>e=>e&&e.message===code;
+try{
+ for(const id of ['test-profile-a','test-profile-b'])await pool.query('INSERT INTO users(id,email,joined) VALUES($1,$2,$3)',[id,id+'@example.invalid',now]);
+ const a='test-profile-a',b='test-profile-b',origin='https://academy.harrab-cloud.space',identity={userId:a,email:a+'@example.invalid'};
+ const request=(path,user,method='GET',body,requestOrigin=origin)=>serve(new Request(origin+path,{method,headers:method==='POST'?{'content-type':'application/json',origin:requestOrigin}:{},...(method==='POST'?{body:JSON.stringify(body)}:{})}),db,user,now);
+ assert.equal((await request('/profile',null)).status,302);
+ assert.equal((await request('/api/product/profile',null)).status,401);
+ assert.equal((await request('/u/sample-coder',null)).status,404);
+ assert.equal((await request('/api/product/profile',identity,'POST',body,'https://foreign.invalid')).status,403);
+ assert.equal((await request('/api/product/profile',identity,'POST',{...body,uid:b})).status,400);
+ assert.match(await(await request('/profile',identity)).text(),/data-career-root/);
+ assert.equal((await ownDeveloperProfile(db,a)).revision,0);
+ const saved=await saveDeveloperProfile(db,a,body,now);assert.equal(saved.revision,1);assert.equal(await publicDeveloperProfile(db,'sample-coder'),null);
+ const other=await ownDeveloperProfile(db,b);assert.equal(other.revision,0);assert.equal(other.slug,'');
+ await assert.rejects(saveDeveloperProfile(db,b,{...body,displayName:'Student B'},now),reason('PROFILE_SLUG_UNAVAILABLE'));
+ await assert.rejects(saveDeveloperProfile(db,a,{...body,revision:0},now),reason('STALE_PROFILE_REVISION'));
+ const published=await saveDeveloperProfile(db,a,{...saved,isPublic:true},now+1);assert.equal(published.revision,2);
+ const publicPage=await request('/u/sample-coder',null);assert.equal(publicPage.status,200);assert.match(publicPage.headers.get('Cache-Control'),/no-store/);assert.doesNotMatch(await publicPage.text(),/PRIVATE-PROJECT|example.invalid/);
+ const p=await publicDeveloperProfile(db,'sample-coder');assert.equal(p.displayName,'Student A');assert.equal(p.projects.length,1);assert.equal(p.githubUsername,'');assert.equal(p.certificate,null);assert.doesNotMatch(JSON.stringify(p),/PRIVATE-PROJECT|test-profile-a|example.invalid/);
+ const cert='a'.repeat(48);await pool.query("INSERT INTO records(kind,id,data) VALUES('certificate',$1,$2)",[a,JSON.stringify({token:cert,revoked:false})]);
+ const consent=await saveDeveloperProfile(db,a,{...published,showGithub:true,showCertificate:true},now+2);const visible=await publicDeveloperProfile(db,'sample-coder');assert.equal(visible.githubUsername,'example');assert.equal(visible.certificate,cert);
+ await pool.query("UPDATE records SET data=$1 WHERE kind='certificate' AND id=$2",[JSON.stringify({token:cert,revoked:true}),a]);assert.equal((await publicDeveloperProfile(db,'sample-coder')).certificate,null);
+ await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[a]);assert.equal(await publicDeveloperProfile(db,'sample-coder'),null);await assert.rejects(saveDeveloperProfile(db,a,{...consent,isPublic:false},now+3),reason('ACCOUNT_UNAVAILABLE'));
+ await pool.query('UPDATE users SET blocked=0 WHERE id=$1',[a]);await saveDeveloperProfile(db,a,{...consent,isPublic:false},now+4);assert.equal(await publicDeveloperProfile(db,'sample-coder'),null);
+ console.log('ACADEMY_PROFILE_REAL_POSTGRES_PUBLIC_CONSENT_ISOLATION_OK');
+}finally{await pool.end()}

@@ -38,7 +38,7 @@ try{
  const cookie=await login(options.ADMIN_EMAIL)
  const r=await get('api/admin/database',cookie)
  assert.equal(r.status,200)
- assert.equal((await r.json()).migrations,6)
+ assert.equal((await r.json()).migrations,7)
  const student=await login('learner@example.org','register')
  assert.equal((await get('api/admin',student)).status,403)
  assert.equal((await get('api/me',student)).status,200)
@@ -59,7 +59,7 @@ try{
  await assert.rejects(migrate(pool,dir),e=>e.code==='22012')
  assert.equal((await pool.query("SELECT to_regclass('academy.test_rollback') x")).rows[0].x,null)
  assert.equal((await pool.query('SELECT count(*) n FROM academy.users')).rows[0].n,2)
- assert.equal((await pool.query('SELECT count(*) n FROM academy.schema_history')).rows[0].n,6)
+ assert.equal((await pool.query('SELECT count(*) n FROM academy.schema_history')).rows[0].n,7)
  }finally{await pool.end();rmSync(dir,{recursive:true,force:true})}
  console.log('Fresh install, auth, permissions, redeploy without bootstrap, persistent sessions, logout and migration rollback verified')
 }finally{await stop()}
