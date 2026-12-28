@@ -106,6 +106,13 @@ await call('api/admin/v2/curriculum','o',{action:'archive',id:draftCourse.id,rev
 assert.equal((await pool.query("SELECT count(*) n FROM v2_curriculum_versions")).rows[0].n,4)
 assert.equal((await pool.query("SELECT count(*) n FROM records WHERE kind='lesson'")).rows[0].n,originalEditCount)
 console.log('ACADEMY_V2_CURRICULUM_DRAFT_ONLY_OK')
+const settingsDraft=await call('api/admin/v2/platform-settings','o',{revision:0,registration:'open',availability:'available',catalog:'visible',defaultLocale:'ar',noticeAr:'اختبار',noticeEn:'Test',reason:'Isolated DB settings draft'});
+assert.equal(settingsDraft.data.revision,1)
+assert.equal(settingsDraft.data.activated,false)
+assert.equal((await pool.query('SELECT count(*) n FROM v2_platform_settings_versions')).rows[0].n,1)
+assert.equal((await pool.query('SELECT enabled FROM v2_access_config WHERE singleton')).rows[0].enabled,false)
+console.log('ACADEMY_V2_PLATFORM_SETTINGS_DRAFT_ONLY_OK')
+
 
 
 

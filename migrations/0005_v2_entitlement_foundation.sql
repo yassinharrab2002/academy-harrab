@@ -131,10 +131,29 @@ CREATE TABLE v2_curriculum_versions (
  saved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(node_id,revision)
 );
+-- Platform policy remains a draft; no change to legacy registration or authentication.
+CREATE TABLE v2_platform_settings (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+ revision bigint NOT NULL DEFAULT 0 CHECK(revision>=0),
+ registration text NOT NULL DEFAULT 'closed' CHECK(registration IN ('closed','open')),
+ availability text NOT NULL DEFAULT 'maintenance' CHECK(availability IN ('maintenance','available')),
+ catalog text NOT NULL DEFAULT 'hidden' CHECK(catalog IN ('hidden','visible')),
+ default_locale text NOT NULL DEFAULT 'ar' CHECK(default_locale IN ('ar','en')),
+ notice_ar text NOT NULL DEFAULT '' CHECK(length(notice_ar)<=500),
+ notice_en text NOT NULL DEFAULT '' CHECK(length(notice_en)<=500),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO v2_platform_settings(singleton) VALUES(true);
+CREATE TABLE v2_platform_settings_versions (
+ revision bigint PRIMARY KEY CHECK(revision>=1),
+ snapshot jsonb NOT NULL CHECK(jsonb_typeof(snapshot)='object'),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ saved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE v2_policy_audit (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
- action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore')),
+ action text NOT NULL CHECK(action IN ('draft_update','publish','restrict','clear_restriction','activate','deactivate','commercial_create','commercial_update','commercial_archive','commercial_restore','enrollment_review','enrollment_cancel','curriculum_create','curriculum_update','curriculum_archive','curriculum_restore','platform_settings_draft')),
  target text NOT NULL CHECK(length(target) BETWEEN 1 AND 130),
  prior_revision bigint NOT NULL CHECK(prior_revision>=0),
  next_revision bigint NOT NULL CHECK(next_revision>prior_revision),

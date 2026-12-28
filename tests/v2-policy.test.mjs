@@ -85,7 +85,7 @@ test('actual owner-only service route works against a strictly read-only synthet
  const dir=await mkdtemp(join(tmpdir(),'academy-v2-route-'));
  try{
   await mkdir(join(dir,'v2'));
-  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
+  for(const name of ['service.mjs','i18n.mjs','ecosystem-ui.mjs','academy-design.mjs','v2/admin-access.mjs','v2/entitlements.mjs','v2/draft-policy.mjs','v2/commercial-plans.mjs','v2/commercial-ui.mjs','v2/enrollment-review.mjs','v2/owner-directory.mjs','v2/owner-ui.mjs','v2/curriculum-draft.mjs','v2/curriculum-read.mjs','v2/curriculum-ui.mjs','v2/platform-settings.mjs','v2/platform-settings-ui.mjs'])await copyFile(new URL('../server/'+name,import.meta.url),join(dir,name));
   await writeFile(join(dir,'content.mjs'),'export default '+JSON.stringify({assets:{'index.html':'<!doctype html><html><head></head><body><a href="#home">Academy</a></body></html>','motion.js':'<div class="universe"><i></i></div>'},course:{parts:[[{id:'a'}]]}}));
   const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
   const executed=[];
@@ -96,10 +96,12 @@ test('actual owner-only service route works against a strictly read-only synthet
     async all(){
      if(sql.startsWith('SELECT id,data FROM records WHERE kind='))return {results:args[0]==='owner'?[{id:'primary',data:JSON.stringify({uid:'owner-id'})}]:[]};
      if(sql.startsWith('SELECT p.profile_key'))return {results:[{profile_key:'free',plan_id:null,revision:0,published:false,all_tracks:false,enabled_features:0,daily_minutes:0,monthly_minutes:0,exam_attempts:0}]};
+     if(sql.startsWith('SELECT revision,saved_at FROM v2_platform_settings_versions'))return {results:[]};
      if(sql.startsWith('SELECT profile_key,feature_key')||sql.startsWith('SELECT profile_key,track_id')||sql.startsWith('SELECT id,name,description,currency,price_minor'))return {results:[]};
      throw Error('Unexpected all query')
     },
     async first(){
+     if(sql.startsWith('SELECT revision,registration,availability,catalog,default_locale,notice_ar,notice_en'))return {revision:0,registration:'closed',availability:'maintenance',catalog:'hidden',default_locale:'ar',notice_ar:'',notice_en:''};
      if(sql.startsWith('SELECT * FROM users WHERE id='))return {id:args[0],blocked:0,plan:'',expires:0,bonus:0};
      if(sql.startsWith('SELECT enabled,revision FROM v2_access_config')||sql.startsWith('SELECT enabled FROM v2_access_config'))return {enabled:false,revision:0};
      throw Error('Unexpected first query')
@@ -121,6 +123,13 @@ test('actual owner-only service route works against a strictly read-only synthet
   assert.equal((await serve(new Request(origin+'/admin/v2/overview'),db,null)).status,302);
   const deniedContent=await serve(new Request(origin+'/api/admin/v2/curriculum',{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{}'}),db,student);assert.equal(deniedContent.status,403);
   assert.equal((await serve(new Request(origin+'/admin/v2/curriculum'),db,null)).status,302);
+  assert.equal((await serve(new Request(origin+'/admin/v2/platform-settings'),db,null)).status,302);
+  assert.equal((await serve(new Request(origin+'/api/admin/v2/platform-settings'),db,student)).status,403);
+  const settings=await serve(new Request(origin+'/admin/v2/platform-settings?lang=en'),db,owner);
+  assert.equal(settings.status,200);assert.match(await settings.text(),/Platform and access settings/);
+  const settingApi=await serve(new Request(origin+'/api/admin/v2/platform-settings'),db,owner);
+  assert.equal((await settingApi.json()).draft.registration,'closed');
+  assert.equal((await serve(new Request(origin+'/api/admin/v2/platform-settings',{method:'POST',headers:{origin:'https://other.example','Content-Type':'application/json'},body:'{}'}),db,owner)).status,403);
   assert.ok(executed.every(sql=>sql.startsWith('SELECT ')));
  }finally{await rm(dir,{recursive:true,force:true})}
 });
