@@ -5,7 +5,9 @@ import {mkdtemp,cp,writeFile,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {ecosystemBar,ecosystemFooter,academyPathways,academyTechnology,academyPlatformCards,localPractice,practiceScript,academyEcosystemCSS} from '../server/ecosystem-ui.mjs';
+import {renderStudioDocument} from '../server/studio-shell.mjs';
+import {academyRedesignCSS} from '../server/academy-design.mjs';
+import {applicationCenterHref,ecosystemBar,ecosystemFooter,academyPathways,academyTechnology,academyPlatformCards,localPractice,practiceScript,academyEcosystemCSS} from '../server/ecosystem-ui.mjs';
 test('journeys count only actual provided lessons and keep account paths independent',()=>{
  const sample=[[{id:'a'}],[{id:'b'},{id:'c'}]];
  const en=academyPathways('en',false,sample),ar=academyPathways('ar',true,sample);
@@ -22,6 +24,36 @@ test('first-party product links and local CSS do not load third-party assets',()
  assert.doesNotMatch(html,/<iframe|<script|<img/);
  assert.doesNotMatch(academyEcosystemCSS,/@import|https?:\/\//);
  assert.match(academyEcosystemCSS,/#075d99/);
+});
+test('App Center accepts only the resolved locale, shares the fixed first-party destination, and does not forward referrers',()=>{
+ for(const locale of ['ar','en']){
+  const expected='https://harrab-cloud.space/apps?lang='+locale;
+  const label=locale==='en'?'Applications':'التطبيقات';
+  assert.equal(applicationCenterHref(locale),expected);
+  for(const html of [ecosystemBar(locale),ecosystemFooter(locale)]){
+   assert.ok(html.includes('href="'+expected+'" referrerpolicy="no-referrer">'+label+'</a>'));
+  }
+ }
+ assert.equal(applicationCenterHref('en&token=secret'),'https://harrab-cloud.space/apps?lang=ar');
+ assert.equal(applicationCenterHref(undefined),'https://harrab-cloud.space/apps?lang=ar');
+});
+test('App Center is available from desktop Studio rail and mobile drawer with no new permissions',()=>{
+ const raw='<!doctype html><html lang="en"><head><title>Test</title></head><body><main>Fixture</main></body></html>';
+ for(const locale of ['ar','en']){
+  const link='href="https://harrab-cloud.space/apps?lang='+locale+'" referrerpolicy="no-referrer"';
+  const label=locale==='en'?'Applications':'التطبيقات';
+  for(const [path,ownerAccess] of [['/dashboard',false],['/admin/product/overview',true]]){
+   const page=renderStudioDocument(raw,path,{signedIn:true,locale,ownerAccess});
+   assert.ok(page);
+   const rail=page.match(/<aside[^>]*>[\s\S]*?<\/aside>/)?.[0];
+   const drawer=page.match(/<dialog[^>]*>[\s\S]*?<\/dialog>/)?.[0];
+   for(const part of [rail,drawer]) assert.ok(part?.includes(link+'>'+label+' '));
+   if(!ownerAccess)assert.doesNotMatch(page,/href="\/admin\//);
+  }
+  assert.equal(renderStudioDocument(raw,'/admin/product/overview',{signedIn:true,locale}),null);
+  assert.equal(renderStudioDocument(raw,'/dashboard',{signedIn:false,locale}),null);
+ }
+ assert.match(academyRedesignCSS,/\.academyEcosystemBar \.wrap\{display:flex!important;flex-wrap:wrap/);
 });
 test('public exercises are fixed local feedback, not execution or assessment',()=>{
  for(const locale of ['ar','en']){
@@ -60,14 +92,15 @@ test('actual service public routes work against synthetic lesson metadata and a 
    assert.ok(html.includes('hreflang="ar" href="'+root+'/?lang=ar"')&&html.includes('hreflang="en" href="'+root+'/?lang=en"'));
    assert.equal(home.headers.get('X-Robots-Tag'),null);
    assert.match(html,/application\/ld\+json/);
+   assert.equal(html.split('href="https://harrab-cloud.space/apps?lang='+locale+'"').length-1,2);
    assert.match(html,/academyEcosystemBar/);assert.match(html,/id="academy-pathways"/);assert.match(html,locale==='en'?/3 lessons in 2 units/:/3 درساً ضمن 2 وحدة/);
-   const course=await serve(new Request(root+'/courses?lang='+locale),db,null);assert.equal(course.status,200);assert.match(await course.text(),/academy-pathways/);
-   const practice=await serve(new Request(root+'/practice?lang='+locale),noDB,null);assert.equal(practice.status,200);assert.equal(practice.headers.get('Cache-Control'),'private, no-store');assert.match(await practice.text(),/data-practice/);
+   const course=await serve(new Request(root+'/courses?lang='+locale),db,null);assert.equal(course.status,200);const courseHTML=await course.text();assert.match(courseHTML,/academy-pathways/);assert.equal(courseHTML.split('href="https://harrab-cloud.space/apps?lang='+locale+'"').length-1,2);
+   const practice=await serve(new Request(root+'/practice?lang='+locale),noDB,null);assert.equal(practice.status,200);assert.equal(practice.headers.get('Cache-Control'),'private, no-store');const practiceHTML=await practice.text();assert.match(practiceHTML,/data-practice/);assert.equal(practiceHTML.split('href="https://harrab-cloud.space/apps?lang='+locale+'"').length-1,2);
   }
   const chosen=await serve(new Request(root+'/?lang=ar',{headers:{cookie:'academy_lang=en'}}),db,null);
   assert.match(await chosen.text(),/<html lang="ar"/);
   const signed=await serve(new Request(root+'/?lang=en'),db,{userId:'student'});assert.equal(signed.headers.get('X-Robots-Tag'),'noindex');
-  const sitemap=await serve(new Request(root+'/sitemap.xml'),db,null);assert.equal(sitemap.status,200);const xml=await sitemap.text();assert.equal((xml.match(/<url>/g)||[]).length,8);assert.match(xml,/xhtml:link/);
+  const sitemap=await serve(new Request(root+'/sitemap.xml'),db,null);assert.equal(sitemap.status,200);const xml=await sitemap.text();assert.equal((xml.match(/<url>/g)||[]).length,8);assert.match(xml,/xhtml:link/);assert.doesNotMatch(xml,/harrab-cloud\.space\/apps/);
   for(const name of ['ecosystem.css','academy-redesign.css','practice.js','theme.js','academy-icon.svg']){
    const result=await serve(new Request(root+'/'+name),noDB,null);assert.equal(result.status,200);assert.ok((await result.text()).length>100);
   }

@@ -8,7 +8,7 @@ export const brandContents='<img class="hc-academy-brand-icon" src="/academy-ico
 export const academyBrand=()=>'<a href="/" class="hc-academy-brand" aria-label="Harrab Cloud Academy">'+brandContents+'</a>';
 const themeButton='<button type="button" class="hc-theme-button" data-academy-theme-toggle aria-label="Dark mode / الوضع الداكن" aria-pressed="false">◐</button>';
 export function academyAuthHeader(locale){
- return '<header class="academyHeader hc-auth-header">'+ecosystemBar()+'<div class="wrap bar">'+academyBrand()+'<div class="hc-auth-header-actions"><form method="post" action="/language" class="academyLanguage" aria-label="Language"><button class="btn" name="lang" value="ar" lang="ar">العربية</button><button class="btn" name="lang" value="en" lang="en">English</button></form>'+themeButton+'</div></div></header>';
+ return '<header class="academyHeader hc-auth-header">'+ecosystemBar(locale)+'<div class="wrap bar">'+academyBrand()+'<div class="hc-auth-header-actions"><form method="post" action="/language" class="academyLanguage" aria-label="Language"><button class="btn" name="lang" value="ar" lang="ar">العربية</button><button class="btn" name="lang" value="en" lang="en">English</button></form>'+themeButton+'</div></div></header>';
 }
 export function workspaceMenu(locale,admin=false,current='/dashboard',ownerView=false){
  const groups=ownerView?[
@@ -70,6 +70,8 @@ export function decorateAcademyDocument(html,path,{signedIn=false,locale='ar',st
   return html.includes('alt="Harrab Cloud" width="64"')?html:html.replace('<main>','<main><img src="/academy-icon.svg" alt="Harrab Cloud" width="64" height="64">');
  }
  if(html.includes('data-hc-academy="true"'))return html;
+ // The shared service header is rendered before locale decoration; resolve the App Center link here.
+ html=html.replaceAll(ecosystemBar(),ecosystemBar(locale));
  html=html.replaceAll('<footer>Academy Harrab</footer>',ecosystemFooter(locale)).replaceAll('<strong>Academy Harrab</strong>',academyBrand());
  html=html.replace(/<html\b([^>]*)>/i,(_,attrs)=>'<html'+attrs+' data-hc-academy="true" data-hc-academy-page="'+(auth?'auth':safePath==='/learn'?'learn':safePath==='/'||safePath==='/courses'||safePath==='/about'||safePath==='/practice'?'public':'workspace')+'">');
  const css='<link rel="stylesheet" href="/academy-redesign.css">';
@@ -193,7 +195,7 @@ html[data-hc-academy] .hc-auth-header-actions .academyLanguage{display:flex}
  .hc-auth-form-panel{padding:1.2rem}
 }
 html[data-hc-academy] .academyHeader .academyEcosystemBar{display:block!important;position:static!important;inset:auto!important;box-shadow:none!important;border-radius:0!important;padding:0!important}
-html[data-hc-academy] .academyHeader .academyEcosystemBar .wrap{display:flex!important;flex-wrap:nowrap;gap:.15rem;align-items:center;justify-content:flex-start}
+html[data-hc-academy] .academyHeader .academyEcosystemBar .wrap{display:flex!important;flex-wrap:wrap;gap:.15rem;align-items:center;justify-content:flex-start}
 html[data-hc-academy] .academyHeader .academyEcosystemBar a{flex:none;min-height:40px;padding:.3rem .65rem;color:var(--hc-muted)}
 html[data-hc-academy] .academyHeader .academyEcosystemBar a[aria-current=true]{color:var(--hc-ui-action)}
 html[data-hc-academy][data-academy-theme=dark] .academyHeader .academyEcosystemBar a[aria-current=true]{color:#9bcfff}

@@ -4,15 +4,18 @@ export const academyEcosystemLinks=Object.freeze({
  developers:'https://developers.harrab-cloud.space/',
  docs:'https://developers.harrab-cloud.space/docs',
  academy:'https://academy.harrab-cloud.space/',
+ apps:'https://harrab-cloud.space/apps',
 });
 const e=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const text=(locale,en,ar)=>locale==='en'?en:ar;
-export function ecosystemBar(){
- return '<nav class="academyEcosystemBar" aria-label="Harrab Cloud products"><div class="wrap"><a href="'+academyEcosystemLinks.cloud+'">Cloud</a><a href="'+academyEcosystemLinks.developers+'">Developers</a><a href="'+academyEcosystemLinks.academy+'" aria-current="true">Academy</a></div></nav>';
+/** Fixed first-party App Center URL; never forwards account, route or token parameters. */
+export const applicationCenterHref=locale=>academyEcosystemLinks.apps+'?lang='+(locale==='en'?'en':'ar');
+export function ecosystemBar(locale='ar'){
+ return '<nav class="academyEcosystemBar" aria-label="Harrab Cloud products"><div class="wrap"><a href="'+academyEcosystemLinks.cloud+'">Cloud</a><a href="'+academyEcosystemLinks.developers+'">Developers</a><a href="'+academyEcosystemLinks.academy+'" aria-current="true">Academy</a><a class="academyAppsLink" href="'+applicationCenterHref(locale)+'" referrerpolicy="no-referrer">'+text(locale,'Applications','التطبيقات')+'</a></div></nav>';
 }
 export function ecosystemFooter(locale){
  const suffix='?lang='+ (locale==='en'?'en':'ar');
- return '<footer class="academyEcosystemFooter"><div class="wrap"><div><strong>Harrab Cloud Academy</strong><p>'+text(locale,'Learn Python, then explore the wider Harrab Cloud ecosystem. Accounts remain independent.','تعلّم بايثون واستكشف منظومة Harrab Cloud الأوسع. تبقى الحسابات مستقلة.')+'</p></div><nav aria-label="Harrab Cloud"><a href="'+academyEcosystemLinks.cloud+suffix+'">'+text(locale,'Harrab Cloud · Cloud storage','Harrab Cloud · التخزين السحابي')+'</a><a href="'+academyEcosystemLinks.developers+suffix+'">'+text(locale,'Harrab Cloud Developers · REST API','Harrab Cloud Developers · واجهات API')+'</a><a href="'+academyEcosystemLinks.docs+suffix+'">'+text(locale,'API docs','توثيق API')+'</a><a href="/courses">'+text(locale,'Learning paths','المسارات التعليمية')+'</a></nav></div></footer>';
+ return '<footer class="academyEcosystemFooter"><div class="wrap"><div><strong>Harrab Cloud Academy</strong><p>'+text(locale,'Learn Python, then explore the wider Harrab Cloud ecosystem. Accounts remain independent.','تعلّم بايثون واستكشف منظومة Harrab Cloud الأوسع. تبقى الحسابات مستقلة.')+'</p></div><nav aria-label="Harrab Cloud"><a href="'+academyEcosystemLinks.cloud+suffix+'">'+text(locale,'Harrab Cloud · Cloud storage','Harrab Cloud · التخزين السحابي')+'</a><a href="'+academyEcosystemLinks.developers+suffix+'">'+text(locale,'Harrab Cloud Developers · REST API','Harrab Cloud Developers · واجهات API')+'</a><a href="'+academyEcosystemLinks.docs+suffix+'">'+text(locale,'API docs','توثيق API')+'</a><a class="academyAppsLink" href="'+applicationCenterHref(locale)+'" referrerpolicy="no-referrer">'+text(locale,'Applications','التطبيقات')+'</a><a href="/courses">'+text(locale,'Learning paths','المسارات التعليمية')+'</a></nav></div></footer>';
 }
 export function academyPathways(locale,logged,parts,bilingual=false){
  const units=Array.isArray(parts)?parts.filter(Array.isArray):[];
