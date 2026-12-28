@@ -2,7 +2,10 @@ import {localeOf} from './i18n.mjs'
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
 import {execFile} from 'node:child_process'
-import {transaction} from './database.mjs'
+import {transaction,adapter,queryAdapter} from './database.mjs'
+import {registrationAllowed} from './v2/public-runtime.mjs'
+import {readRuntimeConfig} from './v2/runtime-access.mjs'
+import {DraftPolicyError} from './v2/draft-policy.mjs'
 import {newSecret,sealSecret,openSecret,verifyCode,enrollmentURI} from './totp.mjs'
 const hash=async(password,salt)=>promisify(scrypt)(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024})
 async function encode(password){
@@ -104,8 +107,21 @@ export async function changePassword(db,req){
 }
 let active=0
 const attempts=new Map()
+function closedRegistration(locale,status){
+ const en=locale==='en',title=en?'Registration unavailable':'التسجيل غير متاح';
+ return new Response('<!doctype html><html lang="'+(en?'en" dir="ltr':'ar" dir="rtl')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+title+'</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/portal.css"><main class="wrap portal"><h1>'+title+'</h1><p>'+(en?'Existing accounts can still sign in.':'يمكن لأصحاب الحسابات الحالية تسجيل الدخول.')+'</p><a class="btn primary" href="/login">'+(en?'Sign in':'تسجيل الدخول')+'</a></main></html>',{status,headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
+}
 export async function auth(db,req,kind){
- const render=localeOf(req)==='en'?formsEnglish:forms
+ let locale=localeOf(req);
+ const database=adapter(db);
+ if(kind==='register'){
+  try{
+   const runtime=await readRuntimeConfig(database);
+   if(runtime.enabled)locale=localeOf(req,runtime.engine.settings.default_locale);
+   if(!await registrationAllowed(database))return closedRegistration(locale,403);
+  }catch(e){if(e instanceof DraftPolicyError)return closedRegistration(locale,503);throw e}
+ }
+ const render=locale==='en'?formsEnglish:forms
  if(req.method==='GET')return render(kind)
  if(req.method!=='POST'||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return new Response('',{status:405})
  if(req.headers.get('origin')!==new URL(req.url).origin)return new Response('',{status:403,headers:{'Cache-Control':'no-store'}})
@@ -126,11 +142,13 @@ export async function auth(db,req,kind){
  const row=(await db.query('SELECT * FROM identities WHERE email=$1',[email])).rows[0]
  let uid
  if(kind==='register'){
- const open=async()=>JSON.parse((await db.query("SELECT data FROM records WHERE kind='settings' AND id='main'")).rows[0]?.data||'{}').open!==false
- if(!await open())return render(kind,'التسجيل مغلق مؤقتًا.',403)
  const secret=await encode(pw)
- if(row||!await open())return render(kind,'تعذر إنشاء الحساب. جرّب تسجيل الدخول.',409)
- try{uid=await transaction(db,c=>create(c,email,secret))}catch(err){if(err.code==='23505')return render(kind,'الحساب موجود',409);throw err}
+ if(row)return render(kind,'تعذر إنشاء الحساب. جرّب تسجيل الدخول.',409)
+ try{uid=await transaction(db,async c=>{
+  if(!await registrationAllowed(queryAdapter(c),{transactional:true}))return null;
+  return create(c,email,secret)
+ })}catch(err){if(err.code==='23505')return render(kind,'الحساب موجود',409);if(err instanceof DraftPolicyError)return closedRegistration(locale,503);throw err}
+ if(!uid)return closedRegistration(locale,403)
  }else{
  const ok=await verify(pw,row?.secret||'00000000000000000000000000000000:'+'00'.repeat(64))
  if(!ok||!row)return render(kind,'بيانات الدخول غير صحيحة.',401)

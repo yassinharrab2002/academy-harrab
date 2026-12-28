@@ -1,10 +1,10 @@
 export const locales=['ar','en']
-export function localeOf(req){
+export function localeOf(req,defaultLocale='ar'){
  const url=new URL(req.url)
  const requested=url.searchParams.get('lang')
  if(locales.includes(requested))return requested
  const cookie=(req.headers.get('cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('academy_lang='))?.slice(13)
- return locales.includes(cookie)?cookie:'ar'
+ return locales.includes(cookie)?cookie:locales.includes(defaultLocale)?defaultLocale:'ar'
 }
 export const direction=locale=>locale==='en'?'ltr':'rtl'
 const dictionary={

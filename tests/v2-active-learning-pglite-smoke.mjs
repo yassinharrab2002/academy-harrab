@@ -11,7 +11,8 @@ if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE to an isolated PGli
 const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),pg=new PGlite(),dir=await mkdtemp(join(tmpdir(),'academy-active-reader-'));
 const legacy={id:'a',title:'Existing title',info:'Existing explanation',src:'print(1)',answer:'SECRET'},other={id:'b',title:'Hidden by plan',info:'Private track'};
 try{
- await pg.exec(`CREATE TABLE users(id text PRIMARY KEY,blocked integer NOT NULL DEFAULT 0,plan text NOT NULL DEFAULT '',expires integer NOT NULL DEFAULT 0,bonus integer NOT NULL DEFAULT 0,request text NOT NULL DEFAULT '');
+ await pg.exec(`CREATE TABLE users(id text PRIMARY KEY,email text,joined integer,blocked integer NOT NULL DEFAULT 0,plan text NOT NULL DEFAULT '',expires integer NOT NULL DEFAULT 0,bonus integer NOT NULL DEFAULT 0,request text NOT NULL DEFAULT '');
+ CREATE TABLE identities(uid text PRIMARY KEY,email text UNIQUE,secret text); CREATE TABLE sessions(digest text PRIMARY KEY,uid text,expires integer);
  CREATE TABLE records(kind text,id text,data text NOT NULL,PRIMARY KEY(kind,id));
  CREATE TABLE usage(uid text,day text,spent integer,until integer,PRIMARY KEY(uid,day));
  CREATE TABLE activity(uid text,kind text,item text,value text,stamp integer,PRIMARY KEY(uid,kind,item));
@@ -41,6 +42,24 @@ try{
  const {serve}=await import(pathToFileURL(join(dir,'service.mjs')).href);
  const origin='https://academy.example',identity={userId:'s',email:'s@example.test'},now=Math.floor(Date.parse('2026-12-28T10:00:00Z')/1000);
  async function call(path,body,status=200){const req=new Request(origin+'/'+path,body===undefined?{}:{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)});const res=await serve(req,db,identity,now);const txt=await res.text();assert.equal(res.status,status,path+' '+txt.slice(0,140));return res.headers.get('content-type')?.includes('application/json')?JSON.parse(txt):txt}
+ const anonymous=async(path)=>{const r=await serve(new Request(origin+'/'+path),db,null,now);assert.equal(r.status,200);return r.text()};
+ const publicPage=await anonymous('courses?lang=en');assert.match(publicPage,/Allowed path/);assert.doesNotMatch(publicPage,/PRIVATE LESSON|Existing explanation|SECRET/);
+ const {auth}=await import('../server/auth.mjs');
+ const pool={query:(...args)=>pg.query(...args),connect:async()=>({query:(...args)=>pg.query(...args),release(){}})};
+ const reg=()=>new Request(origin+'/register',{method:'POST',headers:{origin,'Content-Type':'application/x-www-form-urlencoded'},body:'email=new%40example.test&password=unique-test-password'});
+ const closedId=id.slice(0,-1)+'2',closed={...snap,settings:{...snap.settings,registration:'closed',catalog:'hidden',default_locale:'en',notice_en:'Closed <test>'}};
+ await pg.query('INSERT INTO v2_release_candidates(id,digest,snapshot,actor) VALUES($1,$2,$3,$4)',[closedId,snapshotDigest(closed),JSON.stringify(closed),'owner']);
+ await pg.exec('UPDATE v2_access_config SET revision=2 WHERE singleton');
+ await pg.query('UPDATE v2_active_runtime SET release_id=$1,config_revision=2 WHERE singleton',[closedId]);
+ const hidden=await anonymous('courses');assert.match(hidden,/Closed &lt;test&gt;/);assert.doesNotMatch(hidden,/Allowed path|PRIVATE TRACK|href="\/register"/);
+ assert.equal((await auth(pool,new Request(origin+'/register'),'register')).status,403);
+ assert.equal((await auth(pool,reg(),'register')).status,403);
+ assert.equal((await pg.query("SELECT count(*)::int n FROM identities")).rows[0].n,0);
+ await pg.exec('UPDATE v2_access_config SET revision=3 WHERE singleton');
+ await pg.query('UPDATE v2_active_runtime SET release_id=$1,config_revision=3 WHERE singleton',[id]);
+ assert.equal((await auth(pool,reg(),'register')).status,303);
+ assert.equal((await pg.query("SELECT count(*)::int n FROM identities")).rows[0].n,1);
+ console.log('ACTIVE_PUBLIC_REGISTRATION_SQL_HTTP_CLOSED_OPEN_AND_CATALOG_OK');
  const dash=await call('dashboard?lang=en');assert.match(dash,/Allowed legacy lesson/);assert.doesNotMatch(dash,/PRIVATE/);
  await call('api/v2/learning-catalog?lang=en',undefined,402);
  const lease=await call('api/time',{});assert.equal(lease.seconds,15);

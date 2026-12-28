@@ -18,7 +18,7 @@ export async function transaction(pool,fn){
  catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}
  finally{client.release()}
 }
-function queryAdapter(queryable){
+export function queryAdapter(queryable){
  return {prepare(sql){
  let i=0,args=[]
  const query=sql.replaceAll('?',()=>'$'+(++i))

@@ -3,6 +3,7 @@ import {renderStudyHub,renderReferenceLibrary,renderCertificatePage,renderLearni
 import {activeLabPolicy} from './v2/active-tools.mjs'
 import {activeLearningSummary,activeReaderCatalog,activeReaderLesson,activeReaderProgress} from './v2/active-learning.mjs'
 import {reserveV2StudyLease} from './v2/study-lease.mjs'
+import {publicReleaseModel,renderPublicRelease} from './v2/public-runtime.mjs'
 import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
 import {renderAccessPreview} from './v2/access-preview-ui.mjs'
 import {projectId,projectOverview,activeProjectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
@@ -184,7 +185,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  try{
  const url=new URL(req.url),path=url.pathname.slice(1),key=url.searchParams.get('id'),post=req.method==='POST'
  if(!post&&req.method!=='GET'&&req.method!=='HEAD')fail('طريقة غير مقبولة',405)
- const locale=localeOf(req)
+ let locale=localeOf(req)
  const send=(s,type='text/html',status=200)=>new Response(type==='text/html'?decorateAcademyDocument(locale==='en'?translateNavigation(s):s,'/'+path,{signedIn:!!identity,locale,status}):s,{status,headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',...(path&&!['robots.txt','sitemap.xml','hero.svg','courses','about','practice'].includes(path)?{'X-Robots-Tag':'noindex'}:{})}})
  const json=v=>send(JSON.stringify(v),'application/json')
  if(path==='manifest.webmanifest')return send("{\"id\":\"/\",\"name\":\"Academy Harrab\",\"short_name\":\"Harrab Academy\",\"lang\":\"ar\",\"dir\":\"rtl\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0b1220\",\"theme_color\":\"#0b1220\",\"icons\":[{\"src\":\"/academy-icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"}]}",'application/manifest+json')
@@ -239,6 +240,17 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const valid=cert&&!cert.revoked
  return send(top+`<title>التحقق من الشهادة | Academy Harrab</title></head><body>${nav(!!identity)}<main class="wrap portal"><section class="academyBanner"><h1>التحقق من شهادة الإتمام</h1><p>تحقق من سجل الإصدار لدى الأكاديمية.</p></section><form method="get" action="/verify-certificate"><label>رقم الشهادة<input name="token" maxlength="48" required value="${esc(token.slice(0,48))}"></label><button class="btn primary">تحقق</button></form>${valid?'<article><h2>شهادة إتمام صالحة</h2><p>'+esc(cert.course)+'</p><p>الوحدات المجتازة: '+esc(cert.units)+'</p><p>تاريخ الإصدار: '+esc(new Date(cert.issued*1000).toISOString().slice(0,10))+'</p><p>لا تعرض هذه الصفحة هوية الطالب أو بريده الإلكتروني.</p></article>':token?'<p role="status">الشهادة غير موجودة أو ملغاة.</p>':''}</main></body></html>`)
  }
+ if(!path||['courses','about'].includes(path)){
+  if(post)fail('طريقة غير مقبولة',405);
+  let publicRuntime;try{publicRuntime=await readRuntimeConfig(db)}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+  if(publicRuntime.enabled){
+   try{
+    locale=localeOf(req,publicRuntime.engine.settings.default_locale);
+    const model=publicReleaseModel(publicRuntime,locale),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+    return send(head+'<title>Harrab Cloud Academy</title></head><body>'+nav(!!identity)+renderPublicRelease(model,path,!!identity,locale)+ecosystemFooter(locale)+'</body></html>');
+   }catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+  }
+ }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
  if(!identity)return ['learn','lab','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
@@ -246,6 +258,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  const admin=(await list('owner'))[0]?.uid===id
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
  if(!user){
+ if((await readRuntimeConfig(db)).enabled)fail('ACCOUNT_UNAVAILABLE',403);
  if(!cfg.open&&!admin)fail('التسجيل متوقف مؤقتًا',403)
  await q('INSERT INTO users(id,email,joined) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING',id,email,now).run()
  user=await q('SELECT * FROM users WHERE id=?',id).first()
