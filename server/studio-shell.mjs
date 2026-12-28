@@ -11,7 +11,7 @@ const glyphs={
 export const studioIcon=id=>'<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+(glyphs[id]||glyphs.path)+'"/></svg>';
 const entry=(path,icon,en,ar)=>({path,icon,en,ar});
 const student=[
- ['Learn','التعلم',[entry('/dashboard','home','Overview','نظرة عامة'),entry('/learn','book','Lessons','الدروس'),entry('/roadmap','path','Learning path','المسار'),entry('/study','clock','Study hub','مركز الدراسة')]],
+ ['Learn','التعلم',[entry('/dashboard','home','Overview','نظرة عامة'),entry('/learn','book','Lessons','الدروس'),entry('/roadmap','path','Learning path','المسار'),entry('/study/calendar','clock','Study calendar','تقويم الدراسة'),entry('/study','clock','Study hub','مركز الدراسة')]],
  ['Practice','التطبيق',[entry('/ide','code','Python IDE','مختبر بايثون'),entry('/challenges','check','Daily challenge','تحدّي اليوم'),entry('/lab','folder','Saved project sessions','جلسات المشاريع'),entry('/portfolio','folder','Projects','المشاريع'),entry('/exams','check','Assessments','الاختبارات'),entry('/library','book','Library','المكتبة'),entry('/achievements','award','Achievements','الإنجازات'),entry('/certificates','award','Certificates','الشهادات')]],
  ['Career','المسار المهني',[entry('/profile','users','My profile','ملفي المهني')]],
  ['Account','الحساب',[entry('/account','card','Membership','العضوية'),entry('/settings','gear','Settings','الإعدادات'),entry('/notifications','bell','Notifications','الإشعارات'),entry('/help','help','Support','الدعم')]]

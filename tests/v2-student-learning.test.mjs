@@ -14,9 +14,9 @@ test('zero or complete course, exhausted quota and unset goal are not fabricated
  const html=renderStudentDashboard(m,'en');assert.match(html,/Review study allowance/);assert.doesNotMatch(html,/Open learning workspace/);
 });
 test('read model binds owner identity to each private query; requests no notes, code or answers',async()=>{
- const calls=[];const db={prepare(sql){let args=[];return {bind(...a){args=a;return this},async all(){calls.push({sql,args});if(sql.includes("kind='lesson'"))return {results:data.edits};if(sql.includes("kind='unit'"))return {results:[{id:'1',title:'Edited unit'}]};if(sql.includes('FROM activity'))return {results:data.activity};if(sql.includes('FROM usage'))return {results:data.days};throw Error(sql)},async first(){calls.push({sql,args});return data.assessment}}}};
+ const calls=[];const db={prepare(sql){let args=[];return {bind(...a){args=a;return this},async all(){calls.push({sql,args});if(sql.includes("kind='lesson'"))return {results:data.edits};if(sql.includes("kind='unit'"))return {results:[{id:'1',title:'Edited unit'}]};if(sql.includes('FROM activity'))return {results:data.activity};if(sql.includes('FROM usage'))return {results:data.days};if(sql.includes('FROM attempts'))return {results:[{unit:1,attempts:2,passed:true}]};throw Error(sql)},async first(){calls.push({sql,args});return data.assessment}}}};
  const model=await readLearningModel(db,{id:'student1',course:{parts:data.parts,units:[['Foundations'],['Practice']]},limit:900,spent:120,admin:false,plan:null,day:'2026-12-28'});
- assert.equal(model.units[1].title,'Edited unit');assert.equal(model.week.length,7);
+ assert.equal(model.units[1].title,'Edited unit');assert.equal(model.week.length,7);assert.deepEqual(model.skillEvidence,[{title:'Edited unit',attempts:2,passed:true}]);
  for(const c of calls.filter(x=>/FROM (activity|usage|attempts)/.test(x.sql)))assert.equal(c.args[0],'student1');
  assert.ok(calls.every(x=>!x.sql.includes('SELECT *')&&!x.sql.includes('answer')));
 });

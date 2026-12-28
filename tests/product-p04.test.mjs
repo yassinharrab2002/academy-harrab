@@ -17,3 +17,11 @@ test('challenge record cannot select another day, another actor or another chall
  await assert.rejects(recordChallengePractice({},context,{id:c.id,uid:'b'}),/INVALID_CHALLENGE/);await assert.rejects(recordChallengePractice({},context,{id:'not-today'}),/INVALID_CHALLENGE/);
  await assert.rejects(recordChallengePractice({},context,{id:c.id}),/ATOMIC_STORAGE_UNAVAILABLE/);
 });
+
+test('personal calendar bounds plans to 28 future days and prevents extra fields',async()=>{
+ const {calendarDays,normalizeCalendarChange,renderStudyCalendar,studyCalendarScript}=await import('../server/product/study-calendar.mjs');
+ const day='2026-12-28',days=calendarDays(day);assert.equal(days.length,35);assert.equal(days[7],day);assert.equal(days.at(-1),'2027-01-24');
+ assert.deepEqual(normalizeCalendarChange(day,{day,minutes:30,expected:0}),{day,minutes:30,expected:0});
+ for(const v of [{day:'2026-12-27',minutes:30,expected:0},{day,minutes:1441,expected:0},{day,minutes:30,expected:0,uid:'other'}])assert.throws(()=>normalizeCalendarChange(day,v),/INVALID_STUDY_PLAN/);
+ const h=renderStudyCalendar(days.map((d,i)=>({day:d,planned:0,allocated:0,editable:i>=7})),'ar');assert.equal((h.match(/data-calendar-day=/g)||[]).length,28);new Function(studyCalendarScript);
+});

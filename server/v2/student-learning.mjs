@@ -32,5 +32,7 @@ export async function readLearningModel(db,{id,course,limit,admin,plan,day,spent
  const usage=await rows('SELECT day,spent seconds FROM usage WHERE uid=? AND day BETWEEN ? AND ? ORDER BY day',id,dayList[0],day);
  const days=dayList.map(d=>usage.find(x=>x.day===d)??{day:d,seconds:0});
  const assessment=await db.prepare('SELECT count(*)::int attempts,count(DISTINCT unit) FILTER (WHERE score>=threshold)::int passed_units FROM attempts WHERE uid=? AND unit>=0 AND unit<?').bind(id,course.parts.length).first();
- return buildLearningModel({parts:course.parts,unitTitles,edits,activity,days,limit,spent,admin,plan,assessment,day});
+ const exams=await rows('SELECT unit,count(*)::int attempts,bool_or(score>=threshold) passed FROM attempts WHERE uid=? AND unit>=0 AND unit<? GROUP BY unit ORDER BY unit',id,course.parts.length);
+ const model=buildLearningModel({parts:course.parts,unitTitles,edits,activity,days,limit,spent,admin,plan,assessment,day});
+ return {...model,skillEvidence:exams.flatMap(r=>{const unit=model.units.find(u=>u.index===r.unit);return unit?[{title:unit.title,attempts:r.attempts,passed:r.passed===true}]:[]})};
 }

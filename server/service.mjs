@@ -1,3 +1,4 @@
+import {readStudyCalendar,saveStudyCalendar,renderStudyCalendar,studyCalendarScript,studyCalendarCSS} from './product/study-calendar.mjs';
 import {telemetryStatus,recordTelemetry,saveTelemetryPolicy} from './product/ide-telemetry.mjs';
 import {readCurriculumBuilder,renderCurriculumBuilder,curriculumBuilderScript,curriculumBuilderCSS} from './product/curriculum-builder.mjs';
 import {adminSections,readAdminProduct} from './product/admin-intelligence.mjs';
@@ -213,6 +214,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-studio.css')return send(studioCSS,'text/css')
  if(path==='academy-curriculum-builder.js')return send(curriculumBuilderScript,'text/javascript')
  if(path==='academy-curriculum-builder.css')return send(curriculumBuilderCSS,'text/css')
+ if(path==='academy-study-calendar.js')return send(studyCalendarScript,'text/javascript')
+ if(path==='academy-study-calendar.css')return send(studyCalendarCSS,'text/css')
  if(path==='academy-product-admin.js')return send(ownerTelemetryScript,'text/javascript')
  if(path==='academy-product-admin.css')return send(adminProductCSS,'text/css')
  if(path==='academy-product-dashboard.css')return send(productDashboardCSS,'text/css')
@@ -296,7 +299,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates','study/calendar'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  verifiedOwner=admin
@@ -736,6 +739,16 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  let state;try{state=runtime?.enabled?await activeAssessmentOverview(db,C,id,now):await assessmentOverview(db,C,id)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
  return send(head+'<title>Academy Harrab | Assessment center</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-assessment.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderAssessmentCenter(state,locale)+'</main><script src="/academy-v2-assessment.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ }
+ if(path==='api/product/study-calendar'){
+  if(!post||url.search)fail('INVALID_QUERY',400);
+  try{return json(await saveStudyCalendar(db,id,day,now,body))}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='study/calendar'){
+  if(post||[...url.searchParams.keys()].some(k=>k!=='lang'||url.searchParams.getAll(k)!==1))fail('INVALID_QUERY',400);
+  try{const calendar=await readStudyCalendar(db,id,day),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+   return send(head+'<title>Academy | Study calendar</title><link rel="stylesheet" href="/academy-product-dashboard.css"><link rel="stylesheet" href="/academy-study-calendar.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderStudyCalendar(calendar,locale)+'</main><script src="/academy-study-calendar.js" defer></script></body></html>');
+  }catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
  }
  if(path==='study'){
  if(post)fail('طريقة غير مقبولة',405)

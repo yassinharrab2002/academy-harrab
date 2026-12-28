@@ -13,6 +13,14 @@ try{
  await assert.rejects(saveIDEWorkspace(db,ctx(a),{revision:0,files:body('a')}),/STUDY_SESSION_REQUIRED/);
  for(const uid of [a,b])await pool.query('INSERT INTO usage(uid,day,spent,until) VALUES($1,$2,15,$3)',[uid,day,now+15]);
  assert.equal((await ownIDEWorkspace(db,ctx(a))).revision,0);
+ const planRequest={day,minutes:45,expected:0};
+ assert.equal((await request('/study/calendar',null)).status,302);
+ const calendar=await request('/study/calendar',identity);assert.equal(calendar.status,200);assert.match(await calendar.text(),/data-study-calendar/);
+ assert.equal((await request('/api/product/study-calendar',identity,'POST',planRequest,'https://foreign.invalid')).status,403);
+ assert.equal((await request('/api/product/study-calendar',identity,'POST',planRequest)).status,200);
+ assert.equal((await request('/api/product/study-calendar',identity,'POST',{...planRequest,minutes:60})).status,409);
+ assert.equal((await pool.query("SELECT value FROM activity WHERE uid=$1 AND kind='study_plan' AND item=$2",[a,day])).rows[0].value,'45');
+ assert.equal((await pool.query("SELECT value FROM activity WHERE uid=$1 AND kind='study_plan' AND item=$2",[b,day])).rowCount,0);
  const challenge=dailyChallenge(day);assert.equal((await ownChallengeStatus(db,a,day)).recorded,false);await assert.rejects(recordChallengePractice(db,ctx(a),{id:'wrong'}),/INVALID_CHALLENGE/);await recordChallengePractice(db,ctx(a),{id:challenge.id});assert.equal((await ownChallengeStatus(db,a,day)).recorded,true);assert.equal((await ownChallengeStatus(db,b,day)).recorded,false);
  let r=await saveIDEWorkspace(db,ctx(a),{revision:0,files:body('FIRST')});assert.equal(r.revision,1);
  assert.equal((await ownIDEWorkspace(db,ctx(b))).files,null);await assert.rejects(ownIDEWorkspace(db,ctx(b),'1'),/WORKSPACE_VERSION_NOT_FOUND/);
