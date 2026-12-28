@@ -1,3 +1,5 @@
+import {localizedUnitTitle} from './lesson-localization.mjs';
+import {visibleAssessmentQuestion,localizedReview} from './assessment-localization.mjs';
 import {verifiedV2StudyContext} from './study-lease.mjs';
 import {assertActiveExam,unitAllowed,activeToolMetadata} from './active-tools.mjs';
 import {randomBytes,createHash} from 'node:crypto';
@@ -29,7 +31,7 @@ export function examBank(part,edits){
  if(questions.length>100||Buffer.byteLength(JSON.stringify(questions))>512000)fail('QUESTION_BANK_LIMIT');
  return questions;
 }
-export const visibleQuestions=questions=>questions.map(({id,title,question,code,options})=>({id,title,question,code,options:[...options]}));
+export const visibleQuestions=(questions,locale,entries)=>questions.map(q=>visibleAssessmentQuestion(q,locale,entries?.[q.id]));
 export function assessAnswers(questions,answers){
  if(!Array.isArray(answers)||answers.length!==questions.length||answers.some(i=>!int(i,0,2)))fail('ANSWER_ALL_QUESTIONS',400);
  const review=questions.map((q,i)=>({id:q.id,title:q.title,ok:q.options[answers[i]]===q.answer,chosen:q.options[answers[i]],answer:q.answer,why:q.explanation}));
@@ -83,7 +85,7 @@ export async function startAssessment(db,course,ctx,input){
   const {questions,policy,digest}=await snapshot(tx,course,input.unit,access,ctx.now);
   const attempt=await attemptNumber(tx,ctx.actor,input.unit,policy),token=randomBytes(32).toString('hex'),expires=ctx.now+1800;
   await tx.prepare("INSERT INTO v2_assessment_challenges(uid,unit,token_hash,bank_digest,attempt,issued_at,expires_at,state) VALUES(?,?,?,?,?,?,?,'open') ON CONFLICT(uid,unit) DO UPDATE SET token_hash=EXCLUDED.token_hash,bank_digest=EXCLUDED.bank_digest,attempt=EXCLUDED.attempt,issued_at=EXCLUDED.issued_at,expires_at=EXCLUDED.expires_at,state='open',submission_digest=NULL,result=NULL").bind(ctx.actor,input.unit,sha(token),digest,attempt,ctx.now,expires).run();
-  return {unit:input.unit,token,attempt,threshold:policy.threshold,expiresAt:expires,questions:visibleQuestions(questions)};
+  return {unit:input.unit,token,attempt,threshold:policy.threshold,expiresAt:expires,questions:visibleQuestions(questions,ctx.locale,course.translations?.en?.questions)};
  });
 }
 export async function submitAssessment(db,course,ctx,input){
@@ -108,27 +110,27 @@ export async function submitAssessment(db,course,ctx,input){
   const result=assessAnswers(questions,input.answers),detail=result.review.map(({id,title,ok})=>({id,title,ok}));
   const inserted=await tx.prepare('INSERT INTO attempts VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING attempt').bind(ctx.actor,c.unit,attempt,digest,ctx.now,result.score,policy.threshold,JSON.stringify(detail)).first();
   if(Number(inserted?.attempt)!==attempt)fail('ATTEMPT_CHANGED');
-  const receipt={unit:c.unit,attempt,score:result.score,threshold:policy.threshold,passed:result.score>=policy.threshold,review:result.review};
+  const receipt={unit:c.unit,attempt,score:result.score,threshold:policy.threshold,passed:result.score>=policy.threshold,review:result.review.map((r,i)=>localizedReview(questions[i],r,ctx.locale,course.translations?.en?.questions?.[r.id]))};
   const updated=await tx.prepare("UPDATE v2_assessment_challenges SET state='settled',submission_digest=?,result=?::jsonb WHERE uid=? AND unit=? AND token_hash=? AND state='open' RETURNING state").bind(responseDigest,JSON.stringify(receipt),ctx.actor,c.unit,sha(input.token)).first();
   if(updated?.state!=='settled')fail('CHALLENGE_CHANGED');
   return {...receipt,replayed:false};
  });
 }
-export async function assessmentOverview(db,course,actor){
+export async function assessmentOverview(db,course,actor,locale='ar'){
  const rows=async(sql,...args)=>(await (args.length?db.prepare(sql).bind(...args):db.prepare(sql)).all()).results;
  const settings=await rows("SELECT id,data FROM records WHERE kind='exam' ORDER BY id LIMIT 501");
  const unitTitles=await rows("SELECT id,data::jsonb->'fields'->>0 title FROM records WHERE kind='unit' ORDER BY id LIMIT 501");
  const aggregates=await rows('SELECT unit,count(*)::int attempts,max(attempt)::int last_attempt,max(score)::int best_score,bool_or(score>=threshold) passed FROM attempts WHERE uid=? AND unit>=0 AND unit<? GROUP BY unit ORDER BY unit',actor,course.parts.length);
  const recent=await rows('SELECT unit,attempt,stamp,score,threshold FROM attempts WHERE uid=? ORDER BY stamp DESC,attempt DESC LIMIT 30',actor);
  const units=course.parts.map((_,i)=>{
-  const record=settings.find(r=>r.id===String(i)),policy=normalizeExamPolicy(record?parse(record.data):{}),a=aggregates.find(r=>r.unit===i),title=unitTitles.find(r=>r.id===String(i))?.title??course.units?.[i]?.[0];
+  const record=settings.find(r=>r.id===String(i)),policy=normalizeExamPolicy(record?parse(record.data):{}),a=aggregates.find(r=>r.unit===i),title=unitTitles.find(r=>r.id===String(i))?.title??localizedUnitTitle(course,i,locale);
   return {unit:i,title:String(title??'').slice(0,160),attempts:a?.attempts??0,lastAttempt:a?.last_attempt??0,bestScore:a?.best_score??null,passed:a?.passed===true,threshold:policy.threshold,tries:policy.tries,enabled:policy.enabled,available:policy.enabled&&(!policy.tries||Number(a?.last_attempt??0)<policy.tries)};
  });
  return {units,recent,totalAttempts:aggregates.reduce((n,a)=>n+Number(a.attempts),0),passedUnits:units.filter(u=>u.passed).length};
 }
 
-export async function activeAssessmentOverview(db,course,uid,now){
- const a=await activeToolMetadata(db,uid,now),state=await assessmentOverview(db,course,uid);
+export async function activeAssessmentOverview(db,course,uid,now,locale='ar'){
+ const a=await activeToolMetadata(db,uid,now),state=await assessmentOverview(db,course,uid,locale);
  const units=state.units.filter(u=>unitAllowed(a,u.unit,['catalog','exams'],now)&&a.runtime.engine.examPolicyFingerprints.has(String(u.unit)));
  const limit=a.account.profile?.limits.examAttempts??null;
  for(const u of units){if(limit!==null){u.tries=u.tries?Math.min(u.tries,limit):limit;u.available=u.available&&limit>0&&u.lastAttempt<limit}}

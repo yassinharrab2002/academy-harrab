@@ -22,8 +22,8 @@ test('shared workspace never grants owner links to student or anonymous pages',(
  const student=workspaceMenu('en',false,'/study');assert.match(student,/href="\/study" aria-current="page"/);assert.doesNotMatch(student,/href="\/admin/);
  const admin=workspaceMenu('en',true,'/dashboard');assert.match(admin,/href="\/admin\/overview"/);
  const page='<!doctype html><html lang="en"><head></head><body><main class="wrap portal"><form method="post" action="/password/change"><input name="password"></form></main></body></html>';
- const signed=decorateAcademyDocument(page,'/settings',{signedIn:true,locale:'en'});assert.match(signed,/hc-academy-sidebar/);assert.match(signed,/method="post" action="\/password\/change"/);assert.match(signed,/name="password"/);assert.doesNotMatch(signed,/href="\/admin/);
- const denied=decorateAcademyDocument(page,'/admin',{signedIn:false,status:403});assert.doesNotMatch(denied,/hc-academy-sidebar/);
+ const signed=decorateAcademyDocument(page,'/settings',{signedIn:true,locale:'en'});assert.match(signed,/studio-sidebar/);assert.match(signed,/method="post" action="\/password\/change"/);assert.match(signed,/name="password"/);assert.doesNotMatch(signed,/href="\/admin/);
+ const denied=decorateAcademyDocument(page,'/admin',{signedIn:false,status:403});assert.doesNotMatch(denied,/studio-sidebar|hc-academy-sidebar/);
  assert.equal(decorateAcademyDocument(signed,'/settings',{signedIn:true}),signed);
 });
 test('auth and learning decoration preserve form and legacy app bindings',()=>{

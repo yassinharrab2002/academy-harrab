@@ -93,3 +93,104 @@ export async function activationReview(db,uid,course,releaseId,input=null,now=Ma
  });
  return input?withOwnerStepUp(uid,fn):fn();
 }
+
+// Scheduled editorial publication is deliberately narrower than manual activation.
+// All non-editorial data and every node's security identity/parent remain identical.
+export function contentOnlyCompatible(before,after){
+ if(before?.schema!==2||after?.schema!==2||!Array.isArray(before.nodes)||!Array.isArray(after.nodes))return false;
+ const editorial=new Set(['position','title_ar','title_en','summary_ar','summary_en','body_ar','body_en','example_code','exercise_ar','exercise_en','revision']);
+ const structure=s=>({...s,nodes:s.nodes.map(n=>Object.fromEntries(Object.entries(n).filter(([k])=>!editorial.has(k)))).sort((a,b)=>a.id.localeCompare(b.id))});
+ return snapshotDigest(structure(before))===snapshotDigest(structure(after));
+}
+const scheduleKey="kind='v2_content_schedule' AND id='primary'";
+async function scheduleAccountFingerprint(tx,uid){
+ const identity=await tx.prepare('SELECT secret FROM identities WHERE uid=? FOR SHARE').bind(uid).first();
+ const factor=await tx.prepare("SELECT data FROM records WHERE kind='totp' AND id=? FOR SHARE").bind(uid).first();
+ if(!identity?.secret)fail('OWNER_REQUIRED',403);
+ const state=factor?JSON.parse(factor.data):{};
+ return snapshotDigest({secret:identity.secret,factorEnabled:state.enabled===true,factorSecret:state.enabled===true?state.secret:null});
+}
+async function compatibleRelease(tx,v){
+ if(!v.priorRelease||v.rollback||v.assignments.length||v.blockers.length)fail('SCHEDULE_CONTENT_ONLY');
+ const drafts=await tx.prepare("SELECT count(*)::int n FROM v2_enrollment_reviews WHERE state='draft'").first();if(Number(drafts.n)>0)fail('SCHEDULE_ENROLLMENT_PENDING');
+ const prior=await tx.prepare('SELECT id,digest,snapshot FROM v2_release_candidates WHERE id=?').bind(v.priorRelease).first(),next=await tx.prepare('SELECT id,digest,snapshot FROM v2_release_candidates WHERE id=?').bind(v.releaseId).first();
+ verifyCandidate(prior);verifyCandidate(next);
+ if(!contentOnlyCompatible(prior.snapshot,next.snapshot))fail('SCHEDULE_CONTENT_ONLY');
+}
+const displaySchedule=s=>s?{state:s.state,releaseId:s.releaseId,scheduledAt:s.scheduledAt,expiresAt:s.expiresAt,reason:s.reason,revision:s.revision,result:s.result??null}:null;
+export async function contentScheduleView(db,uid){
+ return db.withTransaction(async tx=>{await lockOwner(tx,uid);const r=await tx.prepare('SELECT data FROM records WHERE '+scheduleKey).first();return displaySchedule(r?JSON.parse(r.data):null)})
+}
+export async function contentSchedulePreview(db,uid,course,releaseId,now){
+ return db.withTransaction(async tx=>{
+  const cfg=await tx.prepare('SELECT enabled,revision FROM v2_access_config WHERE singleton FOR UPDATE').first();await lockOwner(tx,uid);
+  if(cfg?.enabled!==true)return {enabled:false,releaseId,proof:'',rollback:false,blockers:['SCHEDULE_REQUIRES_ACTIVE_RELEASE']};
+  const v=await preview(tx,uid,course,releaseId,cfg,now);const blockers=[...v.blockers];
+  try{await compatibleRelease(tx,v)}catch(e){if(e instanceof DraftPolicyError)blockers.push(e.message);else throw e}
+  return {enabled:true,releaseId:v.releaseId,proof:v.proof,rollback:v.rollback,blockers:[...new Set(blockers)]};
+ })
+}
+export async function scheduleContentRelease(db,uid,course,input,now){
+ if(!input||Object.keys(input).sort().join(',')!=='code,confirm,password,proof,reason,releaseId,scheduledAt'||input.confirm!=='SCHEDULE_CONTENT'||!idShape.test(input.releaseId)||typeof input.proof!=='string'||!/^[a-f0-9]{64}$/.test(input.proof)||typeof input.reason!=='string'||input.reason.trim().length<3||input.reason.length>240||!integer(input.scheduledAt)||input.scheduledAt<now+60||input.scheduledAt>now+30*86400)fail('INVALID_SCHEDULE',400);
+ return withOwnerStepUp(uid,()=>db.withTransaction(async tx=>{
+  const cfg=await tx.prepare('SELECT enabled,revision FROM v2_access_config WHERE singleton FOR UPDATE').first();if(cfg?.enabled!==true)fail('SCHEDULE_REQUIRES_ACTIVE_RELEASE');
+  await lockOwner(tx,uid);
+  const old=await tx.prepare('SELECT data FROM records WHERE '+scheduleKey+' FOR UPDATE').first(),previous=old?JSON.parse(old.data):null;if(previous?.state==='queued')fail('SCHEDULE_ALREADY_QUEUED');
+  const v=await preview(tx,uid,course,input.releaseId,cfg,now);
+  if(v.proof!==input.proof)fail('ACTIVATION_REVIEW_STALE_OR_INCOMPLETE');
+  await compatibleRelease(tx,v);await verifyOwnerStepUp(tx,uid,input.password,input.code);
+  const fingerprint=await scheduleAccountFingerprint(tx,uid);
+  const s={state:'queued',owner:uid,releaseId:v.releaseId,proof:v.proof,priorRelease:v.priorRelease,fingerprint,scheduledAt:input.scheduledAt,expiresAt:input.scheduledAt+900,reason:input.reason.trim(),revision:Number(previous?.revision||0)+1};
+  await tx.prepare("INSERT INTO records(kind,id,data) VALUES('v2_content_schedule','primary',?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data").bind(JSON.stringify(s)).run();
+  await tx.prepare('INSERT INTO journal(stamp,actor,action,target,details) VALUES(?,?,?,?,?)').bind(now,uid,'content_schedule_approved',v.releaseId,'revision '+s.revision).run();
+  return displaySchedule(s);
+ }))
+}
+export async function cancelContentSchedule(db,uid,input,now){
+ if(!input||Object.keys(input).length!==1||!integer(input.revision)||input.revision<1)fail('INVALID_SCHEDULE',400);
+ return db.withTransaction(async tx=>{
+  await tx.prepare('SELECT enabled FROM v2_access_config WHERE singleton FOR UPDATE').first();await lockOwner(tx,uid);
+  const row=await tx.prepare('SELECT data FROM records WHERE '+scheduleKey+' FOR UPDATE').first(),s=row?JSON.parse(row.data):null;
+  if(!s||s.state!=='queued'||s.revision!==input.revision)fail('SCHEDULE_CHANGED');
+  s.state='cancelled';delete s.fingerprint;delete s.proof;s.revision++;
+  await tx.prepare('UPDATE records SET data=? WHERE '+scheduleKey).bind(JSON.stringify(s)).run();
+  await tx.prepare('INSERT INTO journal(stamp,actor,action,target,details) VALUES(?,?,?,?,?)').bind(now,uid,'content_schedule_cancelled',s.releaseId,'revision '+s.revision).run();
+  return displaySchedule(s)
+ })
+}
+// One transaction only when due; no stored password or TOTP code, no automated
+// change to membership/expiry, no initial activation, no execution after expiry.
+// A changed account credential, configuration, proof or content structure holds
+// the job rather than attempting an implicit reapproval.
+export async function executeDueContentSchedule(db,course,now){
+ const seen=await db.prepare('SELECT data FROM records WHERE '+scheduleKey).first();if(!seen)return null;
+ const observed=JSON.parse(seen.data);if(observed.state!=='queued'||observed.scheduledAt>now)return null;
+ return db.withTransaction(async tx=>{
+  const cfg=await tx.prepare('SELECT enabled,revision FROM v2_access_config WHERE singleton FOR UPDATE').first();
+  const row=await tx.prepare('SELECT data FROM records WHERE '+scheduleKey+' FOR UPDATE').first();const s=row?JSON.parse(row.data):null;if(!s||s.state!=='queued'||s.scheduledAt>now)return null;
+  let v,hold=null;
+  try{
+   if(now>=s.expiresAt)fail('SCHEDULE_EXPIRED');
+   if(cfg?.enabled!==true)fail('SCHEDULE_REQUIRES_ACTIVE_RELEASE');
+   await lockOwner(tx,s.owner);
+   if(await scheduleAccountFingerprint(tx,s.owner)!==s.fingerprint)fail('SCHEDULE_OWNER_CHANGED');
+   v=await preview(tx,s.owner,course,s.releaseId,cfg,now);
+   if(v.proof!==s.proof||v.priorRelease!==s.priorRelease)fail('SCHEDULE_PROOF_CHANGED');
+   await compatibleRelease(tx,v);
+  }catch(e){if(e instanceof DraftPolicyError)hold=e.message;else throw e}
+  if(hold){s.state='held';s.result=hold}
+  else{
+   const next=v.revision+1;
+   // Keep each assignment's profile, mode and expiry exactly; only move the release pointer.
+   const moved=await tx.prepare('UPDATE v2_student_assignments SET release_id=?,actor=? WHERE release_id=? RETURNING uid').bind(s.releaseId,s.owner,s.priorRelease).all();if(moved.results.length!==v.existing.length)fail('ACTIVATION_CHANGED');
+   const pointer=await tx.prepare('UPDATE v2_active_runtime SET release_id=?,config_revision=?,actor=?,activated_at=clock_timestamp() WHERE singleton AND release_id=? RETURNING release_id').bind(s.releaseId,next,s.owner,s.priorRelease).first();if(pointer?.release_id!==s.releaseId)fail('ACTIVATION_CHANGED');
+   const saved=await tx.prepare('UPDATE v2_access_config SET revision=?,updated_at=clock_timestamp() WHERE singleton AND revision=? AND enabled=true RETURNING revision').bind(next,v.revision).first();if(Number(saved?.revision)!==next)fail('ACTIVATION_CHANGED');
+   await tx.prepare("INSERT INTO v2_policy_audit(actor,action,target,prior_revision,next_revision,reason) VALUES(?,'activate',?,?,?,?)").bind(s.owner,s.releaseId,v.revision,next,('Scheduled content: '+s.reason).slice(0,240)).run();
+   s.state='applied';s.result='CONTENT_PUBLISHED';
+  }
+  delete s.fingerprint;delete s.proof;s.revision++;
+  await tx.prepare('UPDATE records SET data=? WHERE '+scheduleKey).bind(JSON.stringify(s)).run();
+  await tx.prepare('INSERT INTO journal(stamp,actor,action,target,details) VALUES(?,?,?,?,?)').bind(now,s.owner,'content_schedule_'+s.state,s.releaseId,s.result).run();
+  return displaySchedule(s)
+ })
+}

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {currentLessonInventory,normalizeCurriculumRequest,saveCurriculumDraft} from '../server/v2/curriculum-draft.mjs';
+import {currentLessonInventory,normalizeCurriculumRequest,saveCurriculumDraft,normalizeSiblingOrder,reorderCurriculumDraft} from '../server/v2/curriculum-draft.mjs';
+import {renderCurriculumBuilder,curriculumBuilderScript} from '../server/product/curriculum-builder.mjs';
 import {readCurriculumOverview,parseCurriculumQuery} from '../server/v2/curriculum-read.mjs';
 import {renderCurriculumOverview,curriculumEditorScript} from '../server/v2/curriculum-ui.mjs';
 import {DraftPolicyError} from '../server/v2/draft-policy.mjs';
@@ -23,11 +24,12 @@ function fixture({enabled=false,failAudit=false}={}){
     if(source_lesson_id&&Object.values(w.nodes).some(n=>n.id!==id&&n.source_lesson_id===source_lesson_id))return undefined;
     w.nodes[id]={id,kind,parent_id,position,source_lesson_id,title_ar,title_en,summary_ar,summary_en,body_ar,body_en,example_code,exercise_ar,exercise_en,revision,actor,archived:false};return w.nodes[id];
    }
+   if(sql.startsWith('UPDATE v2_curriculum_nodes SET position')){const [position,revision,actor,id]=a;Object.assign(w.nodes[id],{position,revision,actor});return w.nodes[id];}
    if(sql.startsWith('UPDATE v2_curriculum_nodes SET archived')){
     const [archived,revision,actor,id]=a;Object.assign(w.nodes[id],{archived,revision,actor});return w.nodes[id];
    }
    throw Error('unexpected query');
-  },async run(){
+  },async all(){if(sql.includes('parent_id IS NOT DISTINCT FROM'))return {results:Object.values(w.nodes).filter(n=>n.parent_id===a[0]&&!n.archived).sort((x,y)=>x.position-y.position||x.id.localeCompare(y.id))};throw Error(sql)},async run(){
    if(sql.startsWith('INSERT INTO v2_curriculum_versions'))w.versions.push(a);
    else if(sql.startsWith('INSERT INTO v2_policy_audit')){if(failAudit)throw Error('audit failure');w.audit.push(a);}
    else throw Error('unexpected write');
@@ -84,4 +86,18 @@ test('studio uses bounded metadata search and escaped output, no execution or pu
  assert.throws(()=>parseCurriculumQuery(new URLSearchParams('page=0')),DraftPolicyError);
  assert.throws(()=>parseCurriculumQuery(new URLSearchParams('nodePage=1000')),DraftPolicyError);
  new Function(curriculumEditorScript);assert.doesNotMatch(curriculumEditorScript,/eval\(|new Function|localStorage|\/publish|\/activate/);
+});
+
+test('visual reorder validates full sibling set, atomic revisions, owner and audit',async()=>{
+ const db=fixture(),c=await saveCurriculumDraft(db,'owner',fields('course'),known);
+ const a=await saveCurriculumDraft(db,'owner',fields('track',c.id),known),b=await saveCurriculumDraft(db,'owner',{...fields('track',c.id),position:10},known);
+ const input={parentId:c.id,items:[{id:b.id,revision:1},{id:a.id,revision:1}],reason:'Reorder tracks'};
+ assert.throws(()=>normalizeSiblingOrder({...input,items:[input.items[0],input.items[0]]}),/INVALID_SIBLING_ORDER/);
+ await assert.rejects(reorderCurriculumDraft(db,'student',input),/OWNER_REQUIRED/);
+ await assert.rejects(reorderCurriculumDraft(db,'owner',{...input,items:[input.items[0],{id:c.id,revision:1}]}),/STALE_REVISION/);
+ const r=await reorderCurriculumDraft(db,'owner',input);assert.deepEqual(r,{changed:2,published:false,activated:false});
+ assert.equal(db.snapshot().nodes[b.id].position,0);assert.equal(db.snapshot().nodes[a.id].position,10);assert.equal(db.snapshot().versions.length,5);assert.equal(db.snapshot().audit.length,5);
+ await assert.rejects(reorderCurriculumDraft(db,'owner',input),/STALE_REVISION/);
+ const html=renderCurriculumBuilder({node:null,rows:[{id:a.id,kind:'course',title_en:'<unsafe>',revision:2},{id:b.id,kind:'course',title_en:'Second',revision:2}],editable:true,overflow:false},'en');
+ assert.match(html,/draggable="true"/);assert.match(html,/data-builder-up/);assert.match(html,/&lt;unsafe&gt;/);new Function(curriculumBuilderScript);
 });

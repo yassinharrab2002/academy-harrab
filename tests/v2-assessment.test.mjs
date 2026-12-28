@@ -25,3 +25,13 @@ test('new exam paths follow legacy meter guard, challenge stores token hash inst
  assert.ok(source.indexOf('const meter=await used()')<source.indexOf("if(['api/v2/assessment/start','api/v2/assessment/submit']"));
  assert.match(migration,/token_hash text NOT NULL UNIQUE/);assert.doesNotMatch(migration,/\btoken text/);assert.match(migration,/PRIMARY KEY\(uid,unit\)/);
 });
+
+test('English question projection retains original option order and grading, never exposes answer',async()=>{
+ const {questionFingerprint}=await import('../server/v2/assessment-localization.mjs');
+ const q={id:'a',title:'درس',question:'سؤال',code:'print(1)',options:['أ','ب','ج'],answer:'ب',explanation:'شرح'};
+ const entry={source:questionFingerprint(q),title:'Lesson',question:'Question',options:['Third','First','Second']};
+ const shown=visibleQuestions([q],'en',{a:entry})[0];
+ assert.deepEqual(shown.options,['Third','First','Second']);assert.equal(shown.translationFallback,false);assert.equal(assessAnswers([q],[1]).score,100);
+ assert.equal(Object.hasOwn(shown,'answer'),false);assert.equal(Object.hasOwn(shown,'explanation'),false);
+ assert.equal(visibleQuestions([{...q,code:'print(2)'}],'en',{a:entry})[0].translationFallback,true);
+});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {randomBytes} from 'node:crypto'
 import {openDatabase,migrate,folder} from '../server/database.mjs'
-import {cpSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {cpSync,writeFileSync,mkdtempSync,rmSync,readdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 const url=process.env.TEST_DATABASE_URL
@@ -35,13 +35,23 @@ try{
  assert.equal((await get('api/me')).status,401)
  assert.equal((await get('api/catalog')).status,401)
  assert.equal((await get('login','',new URLSearchParams({email:options.ADMIN_EMAIL,password:secret}),'https://other.invalid')).status,403)
+ const deniedLogin=await get('login','',new URLSearchParams({email:'fake-observation@example.invalid',password:secret}));assert.equal(deniedLogin.status,401);
  const cookie=await login(options.ADMIN_EMAIL)
  const r=await get('api/admin/database',cookie)
  assert.equal(r.status,200)
- assert.equal((await r.json()).migrations,6)
+ assert.equal((await r.json()).migrations,11)
+ const security=await get('admin/product/security?lang=en',cookie);assert.equal(security.status,200);const securityHtml=await security.text();assert.match(securityHtml,/<td>Invalid details<\/td><td>1<\/td>/);assert.match(securityHtml,/<td>Successful sign-ins<\/td><td>1<\/td>/);assert.doesNotMatch(securityHtml,/fake-observation@example.invalid/);
+ const health=await get('admin/product/health?lang=en',cookie);assert.equal(health.status,200);assert.match(await health.text(),/Database footprint/);
+
  const student=await login('learner@example.org','register')
  assert.equal((await get('api/admin',student)).status,403)
  assert.equal((await get('api/me',student)).status,200)
+ const upload=(c,site=origin)=>fetch('http://127.0.0.1:'+port+'/api/admin/product/media-upload?filename=fixture.txt',{method:'POST',headers:{cookie:c,origin:site,'content-type':'application/octet-stream'},body:Buffer.from('owner-only synthetic file')});
+ assert.equal((await upload('')).status,401);assert.equal((await upload(student)).status,403);assert.equal((await upload(cookie,'https://other.invalid')).status,403);
+ const uploaded=await upload(cookie);assert.equal(uploaded.status,200);const m=await uploaded.json();assert.equal((await get('api/admin/product/media-download?id='+m.id,student)).status,403);
+ const download=await get('api/admin/product/media-download?id='+m.id,cookie);assert.equal(download.status,200);assert.equal(await download.text(),'owner-only synthetic file');
+ const del=await fetch('http://127.0.0.1:'+port+'/api/admin/product/media-delete',{method:'POST',headers:{cookie,origin,'content-type':'application/json'},body:JSON.stringify({id:m.id,sha256:m.sha256})});assert.equal(del.status,200);assert.equal((await get('api/admin/product/media-download?id='+m.id,cookie)).status,404);
+
  assert.equal((await get('register','',new URLSearchParams({email:options.ADMIN_EMAIL,password:secret}))).status,409)
  await stop()
  delete options.DB_BOOTSTRAP_URL
@@ -55,11 +65,12 @@ try{
  const dir=mkdtempSync(join(tmpdir(),'academy-test-'))
  try{
  cpSync(folder,dir,{recursive:true})
- writeFileSync(join(dir,'0006_failed.sql'),'CREATE TABLE test_rollback(id int); SELECT 1/0;')
+ const next=String(readdirSync(dir).filter(n=>n.endsWith('.sql')).length).padStart(4,'0')
+ writeFileSync(join(dir,next+'_failed.sql'),'CREATE TABLE test_rollback(id int); SELECT 1/0;')
  await assert.rejects(migrate(pool,dir),e=>e.code==='22012')
  assert.equal((await pool.query("SELECT to_regclass('academy.test_rollback') x")).rows[0].x,null)
  assert.equal((await pool.query('SELECT count(*) n FROM academy.users')).rows[0].n,2)
- assert.equal((await pool.query('SELECT count(*) n FROM academy.schema_history')).rows[0].n,6)
+ assert.equal((await pool.query('SELECT count(*) n FROM academy.schema_history')).rows[0].n,11)
  }finally{await pool.end();rmSync(dir,{recursive:true,force:true})}
  console.log('Fresh install, auth, permissions, redeploy without bootstrap, persistent sessions, logout and migration rollback verified')
 }finally{await stop()}

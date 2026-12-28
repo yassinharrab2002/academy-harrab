@@ -1,3 +1,4 @@
+import {packageAssets,servePackageAsset} from '../product/ide-packages.mjs';
 import {createReadStream} from 'node:fs';
 import {stat} from 'node:fs/promises';
 import {Readable} from 'node:stream';
@@ -6,7 +7,7 @@ export const RUNTIME_PREFIX='/academy-runtime/'+PYODIDE_VERSION+'/';
 export const FRAME_PATH='/academy-runtime/frame';
 export const FRAME_SCRIPT='/academy-runtime/frame.js';
 const files=Object.freeze({'pyodide.js':'text/javascript','pyodide.mjs':'text/javascript','pyodide.asm.mjs':'text/javascript','pyodide.asm.wasm':'application/wasm','python_stdlib.zip':'application/zip','pyodide-lock.json':'application/json'});
-export const runtimeFile=path=>path.startsWith(RUNTIME_PREFIX)&&Object.hasOwn(files,path.slice(RUNTIME_PREFIX.length))?path.slice(RUNTIME_PREFIX.length):null;
+export const runtimeFile=path=>path.startsWith(RUNTIME_PREFIX)&&(Object.hasOwn(files,path.slice(RUNTIME_PREFIX.length))||Object.hasOwn(packageAssets,path.slice(RUNTIME_PREFIX.length)))?path.slice(RUNTIME_PREFIX.length):null;
 export function runtimeCsp(path,origin){
  if(path!==FRAME_PATH)return null;
  const base=origin+RUNTIME_PREFIX;
@@ -68,6 +69,7 @@ export async function serveRuntime(path,method,origin){
  if(path===FRAME_SCRIPT)return new Response(makeFrameScript(origin),{headers:{'content-type':'text/javascript; charset=utf-8'}});
  const name=runtimeFile(path);
  if(!name)return new Response('',{status:404});
+ const packageResponse=await servePackageAsset(name,method);if(packageResponse)return packageResponse;
  const location=new URL('../../node_modules/pyodide/'+name,import.meta.url);
  try{
   const info=await stat(location);if(!info.isFile()||info.size<1||info.size>20*1024*1024)return new Response('',{status:503});

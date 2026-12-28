@@ -1,3 +1,4 @@
+import {lessonLanguage} from './lesson-localization.mjs';
 import {DraftPolicyError} from './draft-policy.mjs';
 import {readRuntimeConfig,runtimeAccount,runtimeDecision,resolveResource} from './runtime-access.mjs';
 import {verifiedV2StudyContext,studyBounds,allowanceBudget} from './study-lease.mjs';
@@ -31,17 +32,19 @@ export function scopedCurriculum(engine,account,restrictions,now,locale,activity
  const lastNode=resolveResource(engine,'lesson',last),lastId=flat.find(l=>l.id===lastNode?.id&&l.canRead)?.id??null;
  return {units,last:lastId,total:flat.length,completed:flat.filter(l=>l.done).length,practiced:flat.filter(l=>l.practiced).length,next:flat.find(l=>l.id===lastId&&!l.done&&l.canRead)??flat.find(l=>!l.done&&l.canRead)??flat.find(l=>l.canRead)??null,canStudy:flat.some(l=>l.canRead)};
 }
-export function activeLessonView(engine,n,base,edit,locale){
+export function activeLessonView(engine,n,base,edit,locale,translation){
  engineReady(engine);
  if(!n||n.kind!=='lesson')fail('LESSON_UNAVAILABLE',404);
  let old=null;
  if(n.source_lesson_id!==null){
   const actual=legacyLessonFingerprint(base,edit);
   if(actual!==engine.legacyFingerprints.get(n.source_lesson_id)||edit?.hidden===true||!base&&!edit)fail('LEGACY_LESSON_CHANGED',409);
-  old=projectLesson({...base,...edit,id:n.source_lesson_id},n.source_lesson_id);
+  old=projectLesson({...base,...edit,id:n.source_lesson_id},n.source_lesson_id,locale,edit?null:translation);
  }
  const choose=(ar,en)=>String((locale==='en'?en:ar)||ar||en||'');
- return {id:n.id,title:title(n,locale),info:choose(n.body_ar,n.body_en)||old?.info||'',depth:old?.depth||'',tip:old?.tip||'',code:n.example_code||old?.code||'',output:old?.output||'',task:choose(n.exercise_ar,n.exercise_en)||old?.task||'',starter:old?.starter||''};
+ const result={id:n.id,title:locale==='en'?(n.title_en||old?.title||title(n,locale)):title(n,locale),info:(locale==='en'?n.body_en:n.body_ar)||old?.info||choose(n.body_ar,n.body_en),depth:old?.depth||'',tip:old?.tip||'',code:n.example_code||old?.code||'',output:old?.output||'',task:(locale==='en'?n.exercise_en:n.exercise_ar)||old?.task||choose(n.exercise_ar,n.exercise_en),starter:old?.starter||''};
+ const languages=Object.fromEntries(['title','info','depth','tip','task'].map(k=>[k,lessonLanguage(result[k])]));
+ return {...result,languages,translationFallback:locale==='en'&&Object.entries(languages).some(([k,v])=>result[k]&&v==='ar')};
 }
 const queryRows=async(tx,sql,...args)=>(await (args.length?tx.prepare(sql).bind(...args):tx.prepare(sql)).all()).results;
 const txFn=(db,fn)=>{if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);return db.withTransaction(fn)};
@@ -70,8 +73,9 @@ export async function activeLearningSummary(db,uid,now,locale){
   const exams=await queryRows(tx,'SELECT unit,count(*)::int attempts,bool_or(score>=threshold) passed FROM attempts WHERE uid=? GROUP BY unit',uid);
   const eligible=exams.filter(x=>legacyUnits.includes(x.unit)),goal=Number(activity.find(r=>r.kind==='goal'&&r.item==='weekly')?.value);
   const any=features=>c.runtime.engine.tracks.some(t=>features.every(k=>runtimeDecision(c.runtime.engine,c.account,c.restrictions,k,'track',t.id,now).allowed)),mapped=features=>[...c.runtime.engine.units.keys()].some(id=>features.every(k=>runtimeDecision(c.runtime.engine,c.account,c.restrictions,k,'legacy_unit',id,now).allowed));
+ const skillEvidence=eligible.flatMap(r=>{const mapped=c.runtime.engine.units.get(String(r.unit)),unit=model.units.find(u=>u.nodeId===mapped?.id);return unit&&runtimeDecision(c.runtime.engine,c.account,c.restrictions,'exams','legacy_unit',String(r.unit),now).allowed?[{title:unit.title,attempts:r.attempts,passed:r.passed===true}]:[]});
  const availableTools=['/help','/study','/certificates',...(any(['catalog','lesson_read'])?['/library']:[]),...(any(['catalog','lab'])?['/lab']:[]),...(mapped(['catalog','exams'])?['/exams']:[]),...(mapped(['catalog','projects','lab'])?['/portfolio']:[])];
- return {...model,partialRuntime:true,availableTools,percent:model.total?Math.round(model.completed/model.total*100):0,completeUnits:model.units.filter(u=>u.status==='complete').length,day:base.day,admin:false,plan:c.account.key==='free'?null:c.account.key??null,accountReason:c.account.reason??null,daily:{limitSeconds:c.account.profile?.limits.dailyMinutes===null?null:(c.account.profile?.limits.dailyMinutes??0)*60,spentSeconds:daily,remainingSeconds:budget.daily===null?null:Math.max(0,budget.daily),monthlyRemaining:budget.monthly===null?null:Math.max(0,budget.monthly),effectiveRemaining:budget.remaining===null?null:Math.max(0,budget.remaining)},week,weekMinutes:Math.floor(week.reduce((n,x)=>n+x.seconds,0)/60),goal:Number.isInteger(goal)&&goal>0&&goal<=10080?goal:null,assessment:{attempts:eligible.reduce((n,r)=>n+r.attempts,0),passedUnits:eligible.filter(r=>r.passed).length},canStudy:model.canStudy&&(budget.remaining===null||budget.remaining>0)};
+ return {...model,skillEvidence,partialRuntime:true,availableTools,percent:model.total?Math.round(model.completed/model.total*100):0,completeUnits:model.units.filter(u=>u.status==='complete').length,day:base.day,admin:false,plan:c.account.key==='free'?null:c.account.key??null,accountReason:c.account.reason??null,daily:{limitSeconds:c.account.profile?.limits.dailyMinutes===null?null:(c.account.profile?.limits.dailyMinutes??0)*60,spentSeconds:daily,remainingSeconds:budget.daily===null?null:Math.max(0,budget.daily),monthlyRemaining:budget.monthly===null?null:Math.max(0,budget.monthly),effectiveRemaining:budget.remaining===null?null:Math.max(0,budget.remaining)},week,weekMinutes:Math.floor(week.reduce((n,x)=>n+x.seconds,0)/60),goal:Number.isInteger(goal)&&goal>0&&goal<=10080?goal:null,assessment:{attempts:eligible.reduce((n,r)=>n+r.attempts,0),passedUnits:eligible.filter(r=>r.passed).length},canStudy:model.canStudy&&(budget.remaining===null||budget.remaining>0)};
  });
 }
 export async function activeReaderCatalog(db,uid,now,locale){
@@ -100,7 +104,7 @@ export async function activeReaderLesson(db,course,uid,id,now,locale,extra=[]){
  return txFn(db,async tx=>{
   const {c,node}=await authorizeLesson(tx,{uid},id,now,extra);
   const {source,edit}=await legacyContent(tx,course,node);
-  return {...activeLessonView(c.runtime.engine,node,source,edit,locale),canDownload:runtimeDecision(c.runtime.engine,c.account,c.restrictions,'downloads','lesson',node.id,now).allowed};
+  return {...activeLessonView(c.runtime.engine,node,source,edit,locale,course.translations?.en?.lessons?.[node.source_lesson_id]),canDownload:runtimeDecision(c.runtime.engine,c.account,c.restrictions,'downloads','lesson',node.id,now).allowed};
  });
 }
 export async function activeReaderProgress(db,course,uid,body,now){

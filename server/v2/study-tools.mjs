@@ -1,3 +1,4 @@
+import {englishTranslation} from './lesson-localization.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {DraftPolicyError} from './draft-policy.mjs';
 import {currentLessonInventory} from './curriculum-draft.mjs';
@@ -18,7 +19,8 @@ async function visibleNotes(tx,course,access,now,locale){
   return [...access.runtime.engine.nodes.values()].filter(n=>n.kind==='lesson'&&['catalog','notes'].every(k=>runtimeDecision(access.runtime.engine,access.account,access.restrictions,k,'lesson',n.id,now).allowed)).map(n=>({id:n.id,key:n.source_lesson_id??n.id,title:(locale==='en'?n.title_en:n.title_ar)||n.title_ar||n.title_en}));
  }
  const {results:edits}=await tx.prepare("SELECT id,data::jsonb->>'title' title,(data::jsonb->>'unit')::int unit,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson' ORDER BY id LIMIT 5001").all();
- return currentLessonInventory(course.parts,edits).filter(l=>!l.hidden).map(l=>({id:l.id,key:l.id,title:l.title}));
+ const original=new Map(course.parts.flat().map(l=>[l.id,l])),edited=new Set(edits.map(l=>l.id));
+ return currentLessonInventory(course.parts,edits).filter(l=>!l.hidden).map(l=>({id:l.id,key:l.id,title:locale==='en'&&original.has(l.id)&&!edited.has(l.id)?englishTranslation(original.get(l.id),course.translations?.en?.lessons?.[l.id])?.title??l.title:l.title}));
 }
 export async function ownNotes(db,course,ctx,locale,id=null,input=null){
  if(id!==null&&(typeof id!=='string'||!safeId.test(id)))fail('INVALID_NOTE_ID',400);

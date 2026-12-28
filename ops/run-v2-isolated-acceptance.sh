@@ -43,9 +43,17 @@ network="$tag"
 db="$tag-db"
 image="$tag-app"
 tmp=$(mktemp -d /run/academy-v2-acceptance.XXXXXX)
+step=prepare
 cleanup(){
  rc=$?
  trap - EXIT
+ if ((rc!=0)); then
+  printf 'ACADEMY_ACCEPTANCE_FAILED_STEP=%s\n' "$step"
+  if docker inspect "$db" >/dev/null 2>&1; then
+   docker inspect --format 'ACADEMY_TEST_DB_STATE={{.State.Status}} EXIT={{.State.ExitCode}} OOM={{.State.OOMKilled}}' "$db" || true
+   if [[ "$step" == postgres-* ]]; then docker logs --tail 40 "$db" 2>&1 | grep -E 'initdb: error|FATAL:|PANIC:|ERROR:|No space|Permission denied|ready to accept|database system|could not|invalid' | tail -25 || true; fi
+  fi
+ fi
  docker rm -f "$db" >/dev/null 2>&1 || true
  docker network rm "$network" >/dev/null 2>&1 || true
  docker image rm "$image" >/dev/null 2>&1 || true
@@ -67,7 +75,7 @@ if not re.fullmatch("[a-fA-F0-9]{64}",key):raise SystemExit("ACADEMY_COURSE_KEY_
 p=pathlib.Path(sys.argv[1]);db=sys.argv[2];admin=secrets.token_hex(24);runtime=secrets.token_hex(24)
 (p/"pg.env").write_text("POSTGRES_USER=academy_ci_admin\nPOSTGRES_PASSWORD="+admin+"\nPOSTGRES_DB=postgres\n")
 (p/"role.sql").write_text("CREATE ROLE academy_ci_runtime LOGIN NOSUPERUSER NOCREATEROLE NOBYPASSRLS PASSWORD "+chr(39)+runtime+chr(39)+";\n")
-for label in ["legacy","deployment","activation","curriculum"]:
+for label in ["legacy","deployment","activation","curriculum","profile","ide"]:
  (p/(label+".env")).write_text("COURSE_KEY="+key+"\nACADEMY_TOTP_KEY="+secrets.token_hex(32)+"\nTEST_DATABASE_URL=postgresql://academy_ci_runtime:"+runtime+"@"+db+":5432/academy_test_"+label+"\nTEST_BOOTSTRAP_URL=postgresql://academy_ci_admin:"+admin+"@"+db+":5432/postgres\n")
 ' "$tmp" "$db"
 echo ACADEMY_ISOLATED_CREDENTIALS_READY
@@ -77,28 +85,48 @@ for candidate in postgres:16 postgres:16-bookworm postgres:16-alpine; do
 done
 test -n "$pg_image" || { echo ACADEMY_POSTGRES16_IMAGE_REQUIRED; exit 1; }
 echo "ACADEMY_TEST_POSTGRES_IMAGE=$pg_image"
+step=image-build
 docker build --pull=false -t "$image" "$src"
 echo ACADEMY_CANDIDATE_IMAGE_BUILT
+step=sealed-english-corpus
+# Pipe the verified script instead of bind-mounting it: an operator's umask 077
+# must not prevent the unprivileged image UID from reading the verifier.
+grep '^COURSE_KEY=' "$tmp/legacy.env" > "$tmp/translation.env"
+docker run --rm -i --network none --read-only --env-file "$tmp/translation.env" --memory 384m --cpus 1 --entrypoint node "$image" --input-type=module - verify /app/academy.enc < "$src/ops/translation-corpus.mjs"
+rm -f "$tmp/translation.env"
+echo ACADEMY_SEALED_ENGLISH_ACCEPTANCE_OK
+step=postgres-network
 docker network create --internal "$network" >/dev/null
+echo ACADEMY_TEST_NETWORK_READY
+step=postgres-start
 docker run -d --name "$db" --network "$network" --env-file "$tmp/pg.env" --memory 512m --cpus 1 --tmpfs /var/lib/postgresql/data:rw,size=512m "$pg_image" >/dev/null
-for i in {1..60}; do
- if docker exec "$db" pg_isready -U academy_ci_admin -d postgres >/dev/null 2>&1; then break; fi
+echo ACADEMY_TEST_POSTGRES_STARTED
+step=postgres-readiness
+# Wait for the final real TCP server, not the image's temporary bootstrap server.
+ready=false
+for i in {1..120}; do
+ if [[ "$(docker inspect --format '{{.State.Running}}' "$db")" != true ]]; then echo ACADEMY_TEST_POSTGRES_EXITED; exit 1; fi
+ if docker exec "$db" pg_isready -h 127.0.0.1 -U academy_ci_admin -d postgres >/dev/null 2>&1; then ready=true; break; fi
  sleep 1
 done
-docker exec "$db" pg_isready -U academy_ci_admin -d postgres >/dev/null
-# Wait for the real TCP server, not the image's temporary bootstrap server.
-for i in {1..60}; do
- if docker exec "$db" pg_isready -h 127.0.0.1 -U academy_ci_admin -d postgres >/dev/null 2>&1; then break; fi
- sleep 1
-done
-docker exec "$db" pg_isready -h 127.0.0.1 -U academy_ci_admin -d postgres >/dev/null
+if [[ "$ready" != true ]]; then echo ACADEMY_TEST_POSTGRES_READINESS_TIMEOUT; exit 1; fi
+echo ACADEMY_TEST_POSTGRES_TCP_READY
+step=postgres-role
 docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U academy_ci_admin -d postgres <"$tmp/role.sql" >/dev/null
+echo ACADEMY_TEST_POSTGRES_ROLE_READY
 run(){
  label=$1;shift
+ step="test-$label-$1"
+ echo "ACADEMY_ACCEPTANCE_RUNNING=$label $1"
  docker run --rm --network "$network" --env-file "$tmp/$label.env" --memory 1100m --memory-swap 1400m --cpus 1 --mount "type=bind,src=$src/tests,dst=/app/tests,readonly" --entrypoint node "$image" "$@"
 }
-run legacy --test tests/academy-redesign.test.mjs tests/ecosystem-ui.test.mjs tests/workspace-redesign.test.mjs
+run legacy --test tests/academy-redesign.test.mjs tests/ecosystem-ui.test.mjs tests/workspace-redesign.test.mjs tests/studio-v3.test.mjs tests/product-p01.test.mjs tests/product-p02.test.mjs tests/product-p03.test.mjs tests/product-ide-storage.test.mjs tests/product-p04.test.mjs tests/product-p05.test.mjs
 echo ACADEMY_WORKSPACE_UI_REGRESSION_OK
+v2tests=()
+for t in "$src"/tests/v2-*.test.mjs; do v2tests+=("tests/${t##*/}"); done
+test "${#v2tests[@]}" -ge 20
+run legacy --test "${v2tests[@]}"
+echo ACADEMY_V2_POLICY_REGRESSION_OK
 run legacy tests/test-academy.mjs
 echo ACADEMY_REAL_ENCRYPTED_CURRICULUM_TESTS_OK
 run deployment tests/deploy.mjs
@@ -107,4 +135,8 @@ run activation tests/v2-activation-postgres.mjs
 echo ACADEMY_REAL_RELEASE_ACTIVATION_TESTS_OK
 run curriculum tests/v2-real-curriculum.mjs
 echo ACADEMY_REAL_FULL_CURRICULUM_ACTIVATION_OK
+run profile tests/product-profile-postgres.mjs
+echo ACADEMY_PRODUCT_PROFILE_ACCEPTANCE_OK
+run ide tests/product-ide-postgres.mjs
+echo ACADEMY_PRODUCT_IDE_STORAGE_ACCEPTANCE_OK
 echo ACADEMY_V2_ISOLATED_ACCEPTANCE_OK
