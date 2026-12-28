@@ -9,18 +9,18 @@ const page='<html lang="en"><head></head><body><header class="academyHeader"><fo
 const doc='<!doctype html>'+page;
 test('role-specific mobile navigation has no owner shortcuts on student pages',()=>{
  const student=decorateAcademyDocument(doc,'/dashboard',{signedIn:true,locale:'en'});
- assert.match(student,/data-hc-workspace="student"/);assert.match(student,/href="\/dashboard" aria-current="page"/);assert.match(student,/href="\/lab"/);assert.doesNotMatch(student,/href="\/admin/);
- const owner=decorateAcademyDocument(doc,'/admin/v2/students',{signedIn:true,locale:'en'});
- assert.match(owner,/data-hc-workspace="owner"/);assert.match(owner,/href="\/admin\/v2\/students" aria-current="page"/);assert.match(owner,/href="\/admin\/v2\/platform-settings"/);
+ assert.match(student,/data-studio-role="student"/);assert.match(student,/href="\/dashboard" aria-current="page"/);assert.match(student,/href="\/lab"/);assert.doesNotMatch(student,/href="\/admin/);
+ const owner=decorateAcademyDocument(doc,'/admin/v2/students',{signedIn:true,locale:'en',ownerAccess:true});
+ assert.match(owner,/data-studio-role="owner"/);assert.match(owner,/href="\/admin\/v2\/students" aria-current="page"/);assert.match(owner,/href="\/admin\/v2\/platform-settings"/);
  const denied=decorateAcademyDocument(doc,'/admin/v2/students',{signedIn:false,status:403,locale:'en'});
  assert.doesNotMatch(denied,/href="\/admin/);
  assert.match(owner,/action="\/api\/test" method="post"/);assert.match(owner,/name="revision"/);
- assert.match(owner,/academyEcosystemFooter/);assert.equal(decorateAcademyDocument(owner,'/admin/v2/students'),owner);
+ assert.match(owner,/studio-products/);assert.equal(decorateAcademyDocument(owner,'/admin/v2/students'),owner);
 });
 test('account banner is inside the shared workspace, and the legacy app bindings survive',()=>{
  const html=doc.replace('<main class="wrap portal">','<section class="wrap academyBanner"><h1>Account</h1></section><main class="wrap portal">');
  const decorated=decorateAcademyDocument(html,'/account',{signedIn:true});
- assert.match(decorated,/<main class="portal"><section class="academyBanner"><h1>Account/);
+ assert.match(decorated,/<main id="studio-main" class="studio-main portal" tabindex="-1"><section class="academyBanner"><h1>Account/);
  const classic=decorateAcademyDocument('<!doctype html><html><body><a href="#home" id="home-link">OLD</a><textarea id="editor"></textarea></body></html>','/learn',{signedIn:true});
  assert.match(classic,/data-hc-classic="true"/);assert.match(classic,/id="editor"/);
 });

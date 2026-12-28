@@ -33,15 +33,17 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
  function renderList(){
   const q=search.value.normalize('NFKC').toLocaleLowerCase().trim(),frag=document.createDocumentFragment();
   for(const u of units){const matching=u.lessons.filter(l=>!q||(l.title+' '+u.title).normalize('NFKC').toLocaleLowerCase().includes(q));if(!matching.length)continue;
-   const group=el('details');group.open=!!q||matching.some(l=>l.id===current?.id);group.append(el('summary',u.title||t('Unit '+(u.index+1),'الوحدة '+(u.index+1))));
-   for(const l of matching){const b=el('button',(l.done?'✓ ':'')+l.title);b.type='button';b.disabled=l.canRead===false;b.className='hc-reader-lesson';if(l.id===current?.id)b.setAttribute('aria-current','true');b.addEventListener('click',()=>openLesson(l.id,true));group.append(b)}
+   const group=el('details');group.open=!!q||matching.some(l=>l.id===current?.id);const summary=el('summary',u.title||t('Unit '+(u.index+1),'الوحدة '+(u.index+1)));summary.dir='auto';group.append(summary);
+   for(const l of matching){const b=el('button',(l.done?'✓ ':'')+l.title);b.type='button';b.disabled=l.canRead===false;b.className='hc-reader-lesson';b.dir='auto';if(l.titleLanguage)b.lang=l.titleLanguage;if(l.id===current?.id)b.setAttribute('aria-current','true');b.addEventListener('click',()=>openLesson(l.id,true));group.append(b)}
    frag.append(group);
   }
   list.replaceChildren(frag);
  }
- function renderLesson(l){heading.textContent=l.title;const frag=document.createDocumentFragment();
+ function renderLesson(l){heading.textContent=l.title;const language=v=>typeof v==='string'&&/\\p{Script=Arabic}/u.test(v)?'ar':'en';const titleLang=l.languages?.title||language(l.title);heading.lang=titleLang;heading.dir=titleLang==='ar'?'rtl':'ltr';const frag=document.createDocumentFragment();
+  if(document.documentElement.lang==='en'&&(l.translationFallback===true||['title','info','depth','tip','task'].some(k=>l[k]&&language(l[k])==='ar'))){const notice=el('p','Some content in this lesson is available in Arabic only. The English translation has not been published.');notice.className='studio-language-notice';notice.setAttribute('role','status');frag.append(notice)}
+
   const sections=[['info',t('Explanation','الشرح'),false],['depth',t('Go deeper','توسع في الفهم'),false],['code',t('Code example','مثال برمجي'),true],['output',t('Expected output','المخرجات المتوقعة'),true],['tip',t('Key tip','نصيحة'),false],['task',t('Try it yourself','جرّب بنفسك'),false],['starter',t('Starter code','كود البداية'),true]];
-  for(const [k,label,code] of sections)if(l[k]){const block=el('section'),h=el('h3',label);block.className='hc-reader-section';block.append(h);const body=el(code?'pre':'p',l[k]);if(code)body.dir='ltr';block.append(body);frag.append(block)}
+  for(const [k,label,code] of sections)if(l[k]){const block=el('section'),h=el('h3',label);block.className='hc-reader-section';block.append(h);const body=el(code?'pre':'p',l[k]);if(code)body.dir='ltr';else{body.lang=l.languages?.[k]||language(l[k]);body.dir=body.lang==='ar'?'rtl':'ltr';}block.append(body);frag.append(block)}
   if(l.canDownload===true){const link=el('a',t('Download lesson text','تحميل نص الدرس'));link.className='hc-learn-btn';link.href='/api/v2/lesson-download?id='+encodeURIComponent(l.id)+'&lang='+(document.documentElement.lang==='en'?'en':'ar');frag.append(link)}
   content.replaceChildren(frag);
  }
@@ -50,7 +52,7 @@ export const lessonReaderScript=`document.querySelectorAll('[data-lesson-reader]
   if(!valid()){if(active)halt(t('Study lease expired. Start again.','انتهت جلسة الدراسة. ابدأ من جديد.'));return}if(busy)return;const metadata=lessons.find(x=>x.id===id);if(!metadata||metadata.canRead===false)return;
   lastAction=now();const e=epoch,r=++request;busy=true;controls();status.textContent=t('Loading lesson…','جارٍ تحميل الدرس…');
   try{const l=await api('/api/v2/lesson?id='+encodeURIComponent(id)+'&lang='+(document.documentElement.lang==='en'?'en':'ar'));if(!active||e!==epoch||r!==request)return;if(!valid()){halt(t('Study lease expired. Start again.','انتهت جلسة الدراسة. ابدأ من جديد.'));return}
-   if(l.id!==id)throw Error('lesson');current=metadata;requested=id;renderLesson(l);$('[data-reader-unit]').textContent=metadata.unitTitle;
+   if(l.id!==id)throw Error('lesson');current=metadata;requested=id;renderLesson(l);$('[data-reader-unit]').textContent=metadata.unitTitle;$('[data-reader-unit]').dir='auto';
    workspace.hidden=false;renderList();if(focus){if(matchMedia('(max-width: 720px)').matches)setOutline(false);heading.focus()}status.textContent='';
    try{await api('/api/v2/learning-progress',{action:'last',id});}catch{if(e===epoch)status.textContent=t('Lesson open; resume marker was not saved.','الدرس مفتوح، لم يتأكد حفظ موضع المتابعة.')}
   }catch(err){if(e===epoch)halt(statusError(err))}

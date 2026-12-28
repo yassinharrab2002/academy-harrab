@@ -1,3 +1,4 @@
+import {renderStudioDocument} from './studio-shell.mjs';
 import {localeOf} from './i18n.mjs'
 import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:crypto'
 import {promisify} from 'node:util'
@@ -175,15 +176,18 @@ export async function auth(db,req,kind){
 }
 
 export async function recovery(db,req,issue=false){
+ const locale=localeOf(req),t=(en,ar)=>locale==='en'?en:ar;
  const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Type':'text/plain; charset=utf-8'}
  const reply=(message,status=200)=>new Response(message,{status,headers})
  if(req.method==='GET'&&issue){
  const actor=await identity(db,req)
  const owner=JSON.parse((await db.query("SELECT data FROM records WHERE kind='owner' AND id='primary'")).rows[0]?.data||'{}').uid
  if(!actor||actor.userId!==owner)return reply('Forbidden',403)
- return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>استعادة حساب طالب | Academy Harrab</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/portal.css"><link rel="stylesheet" href="/responsive.css"><main class="wrap portal"><h1>استعادة حساب طالب</h1><p>تحقق من هوية الطالب قبل إصدار الرمز. الرمز صالح لمدة 15 دقيقة ويستخدم مرة واحدة. سلّمه عبر قناة آمنة.</p><form method="post"><label>البريد الإلكتروني للطالب<input type="email" name="email" required maxlength="180"></label><button class="btn primary">إصدار رمز الاستعادة</button></form><a href="/admin/overview">العودة للإدارة</a></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+ const html='<!doctype html><html lang="'+locale+'" dir="'+(locale==='en'?'ltr':'rtl')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+t('Student account recovery','استعادة حساب طالب')+'</title></head><body><main class="wrap portal"><section class="academyBanner"><h1>'+t('Student account recovery','استعادة حساب طالب')+'</h1><p>'+t('Verify the student’s identity before creating a recovery code. The code is valid for 15 minutes, single-use, and must be shared through a secure channel.','تحقق من هوية الطالب قبل إصدار الرمز. الرمز صالح لمدة 15 دقيقة ويستخدم مرة واحدة. سلّمه عبر قناة آمنة.')+'</p></section><section><form method="post"><label>'+t('Student email','البريد الإلكتروني للطالب')+'<input type="email" name="email" required maxlength="180"></label><button class="btn primary">'+t('Create recovery code','إصدار رمز الاستعادة')+'</button></form></section><a class="btn" href="/admin/v2/overview">'+t('Control center','مركز التحكم')+'</a></main></body></html>';
+ return new Response(renderStudioDocument(html,'/admin/password-reset',{signedIn:true,ownerAccess:true,locale}),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+
  }
- if(req.method==='GET'&&!issue)return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>استعادة كلمة المرور</title><link rel="stylesheet" href="/responsive.css"><main><h1>استعادة كلمة المرور</h1><p>اطلب رمزًا مؤقتًا من إدارة الأكاديمية عبر قناة موثوقة.</p><form method="post"><label>الرمز<input name="token" required maxlength="64"></label><label>كلمة المرور الجديدة<input type="password" name="password" required minlength="12" maxlength="160" autocomplete="new-password"></label><label>التأكيد<input type="password" name="confirm" required maxlength="160" autocomplete="new-password"></label><button>استعادة الحساب</button></form><a href="/login">تسجيل الدخول</a></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+ if(req.method==='GET'&&!issue)return new Response('<!doctype html><html lang="'+locale+'" dir="'+(locale==='en'?'ltr':'rtl')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+t('Password recovery','استعادة كلمة المرور')+'</title><link rel="stylesheet" href="/responsive.css"></head><body><main class="wrap portal"><h1>'+t('Password recovery','استعادة كلمة المرور')+'</h1><p>'+t('Request a temporary code from the Academy owner through a trusted channel.','اطلب رمزًا مؤقتًا من إدارة الأكاديمية عبر قناة موثوقة.')+'</p><form method="post"><label>'+t('Recovery code','الرمز')+'<input name="token" required maxlength="64"></label><label>'+t('New password','كلمة المرور الجديدة')+'<input type="password" name="password" required minlength="12" maxlength="160" autocomplete="new-password"></label><label>'+t('Confirm password','التأكيد')+'<input type="password" name="confirm" required minlength="12" maxlength="160" autocomplete="new-password"></label><button class="btn primary">'+t('Recover account','استعادة الحساب')+'</button></form><a href="/login">'+t('Sign in','تسجيل الدخول')+'</a></main></body></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
  if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply('Forbidden',403)
  const data=new URLSearchParams(await req.text())
  const owner=JSON.parse((await db.query("SELECT data FROM records WHERE kind='owner' AND id='primary'")).rows[0]?.data||'{}').uid
@@ -219,6 +223,7 @@ export async function recovery(db,req,issue=false){
 }
 
 export async function totpSettings(db,req){
+ const locale=localeOf(req),t=(en,ar)=>locale==='en'?en:ar;
  const user=await identity(db,req)
  const headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Type':'text/plain; charset=utf-8'}
  const reply=(message,status=200)=>new Response(message,{status,headers})
@@ -227,7 +232,9 @@ export async function totpSettings(db,req){
  const read=async()=> (await db.query("SELECT data FROM records WHERE kind='totp' AND id=$1",[uid])).rows[0]
  if(req.method==='GET'){
  const row=await read(),enabled=row&&JSON.parse(row.data).enabled
- return new Response('<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>المصادقة الثنائية</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/responsive.css"><main class="wrap portal"><h1>المصادقة الثنائية</h1><p>'+(enabled?'مفعلة':'غير مفعلة')+'</p><form method="post"><label>كلمة المرور الحالية<input type="password" name="password" required maxlength="160"></label><label>رمز التطبيق (للتأكيد أو التعطيل)<input name="code" inputmode="numeric" maxlength="6"></label>'+(enabled?'<button name="action" value="disable">تعطيل</button>':'<button name="action" value="begin">إنشاء مفتاح</button><button name="action" value="confirm">تأكيد التفعيل</button>')+'</form><a href="/settings">الإعدادات</a></main></html>',{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+ const html='<!doctype html><html lang="'+locale+'" dir="'+(locale==='en'?'ltr':'rtl')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+t('Two-factor authentication','المصادقة الثنائية')+'</title></head><body><main class="wrap portal"><section class="academyBanner"><h1>'+t('Two-factor authentication','المصادقة الثنائية')+'</h1><p>'+(enabled?t('Enabled','مفعلة'):t('Not enabled','غير مفعلة'))+'</p></section><section><form method="post"><label>'+t('Current password','كلمة المرور الحالية')+'<input type="password" name="password" required maxlength="160"></label><label>'+t('Authenticator code (confirm or disable)','رمز التطبيق (للتأكيد أو التعطيل)')+'<input name="code" inputmode="numeric" maxlength="6"></label>'+(enabled?'<button class="btn" name="action" value="disable">'+t('Disable','تعطيل')+'</button>':'<button class="btn primary" name="action" value="begin">'+t('Create secret','إنشاء مفتاح')+'</button> <button class="btn" name="action" value="confirm">'+t('Confirm enrollment','تأكيد التفعيل')+'</button>')+'</form></section><a class="btn" href="/settings">'+t('Settings','الإعدادات')+'</a></main></body></html>';
+ return new Response(renderStudioDocument(html,'/security/totp',{signedIn:true,locale}),{headers:{...headers,'Content-Type':'text/html; charset=utf-8'}})
+
  }
  if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin||!req.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded'))return reply('Forbidden',403)
  const data=new URLSearchParams(await req.text()),pw=data.get('password')||'',action=data.get('action'),code=data.get('code')||''

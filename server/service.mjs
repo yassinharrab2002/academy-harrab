@@ -1,3 +1,5 @@
+import {renderStudioOperations,studioOperationsScript} from './studio-operations.mjs';
+import {studioCSS,studioScript} from './studio-shell.mjs';
 import {renderSupport,supportScript} from './v2/support-ui.mjs'
 import {activationReview} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
@@ -190,12 +192,15 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  try{
  const url=new URL(req.url),path=url.pathname.slice(1),key=url.searchParams.get('id'),post=req.method==='POST'
  if(!post&&req.method!=='GET'&&req.method!=='HEAD')fail('طريقة غير مقبولة',405)
- let locale=localeOf(req)
- const send=(s,type='text/html',status=200)=>new Response(type==='text/html'?decorateAcademyDocument(locale==='en'?translateNavigation(s):s,'/'+path,{signedIn:!!identity,locale,status}):s,{status,headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',...(path&&!['robots.txt','sitemap.xml','hero.svg','courses','about','practice'].includes(path)?{'X-Robots-Tag':'noindex'}:{})}})
+ let locale=localeOf(req),verifiedOwner=false
+ const send=(s,type='text/html',status=200)=>new Response(type==='text/html'?decorateAcademyDocument(locale==='en'?translateNavigation(s):s,url.pathname+url.search,{signedIn:!!identity,locale,status,ownerAccess:verifiedOwner}):s,{status,headers:{'Content-Type':type+'; charset=utf-8','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin',...(path&&!['robots.txt','sitemap.xml','hero.svg','courses','about','practice'].includes(path)?{'X-Robots-Tag':'noindex'}:{})}})
  const json=v=>send(JSON.stringify(v),'application/json')
  if(path==='manifest.webmanifest')return send("{\"id\":\"/\",\"name\":\"Academy Harrab\",\"short_name\":\"Harrab Academy\",\"lang\":\"ar\",\"dir\":\"rtl\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0b1220\",\"theme_color\":\"#0b1220\",\"icons\":[{\"src\":\"/academy-icon.svg\",\"sizes\":\"any\",\"type\":\"image/svg+xml\",\"purpose\":\"any\"}]}",'application/manifest+json')
  if(path==='academy-icon.svg')return send(harrabBrandSvg,'image/svg+xml')
  if(path==='academy-redesign.css')return send(academyRedesignCSS,'text/css')
+ if(path==='academy-studio.css')return send(studioCSS,'text/css')
+ if(path==='academy-studio.js')return send(studioScript,'text/javascript')
+ if(path==='academy-studio-operations.js')return send(studioOperationsScript,'text/javascript')
  if(path==='academy-v2-support.js')return send(supportScript,'text/javascript')
  if(path==='academy-v2-release-control.js')return send(releaseControlScript,'text/javascript')
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
@@ -220,7 +225,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-sw.js')return send("self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode!=='navigate'||e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).catch(()=>new Response('<!doctype html><html lang=\"ar\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Academy Harrab</title><h1>لا يوجد اتصال بالإنترنت</h1><p>أعد الاتصال لمتابعة التعلم بأمان.</p><a href=\"/\">إعادة المحاولة</a></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})))});",'text/javascript')
  if(path==='pwa.js')return send("if('serviceWorker' in navigator&&window.isSecureContext)window.addEventListener('load',()=>navigator.serviceWorker.register('/academy-sw.js').catch(()=>{}));",'text/javascript')
  if(path==='study-goal.js')return send("document.getElementById('studyGoal')?.addEventListener('submit',async e=>{e.preventDefault();const form=e.target,b=form.querySelector('button'),status=document.getElementById('goalStatus');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/activity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'goal',item:'weekly',value:document.getElementById('goalMinutes').value})});if(!r.ok)throw Error();location.reload()}catch{status.textContent='تعذر حفظ الهدف';b.disabled=false}})",'text/javascript')
- if(path==='certificate-admin.js')return send("document.querySelectorAll('[data-revoke-certificate]').forEach(b=>b.addEventListener('click',async()=>{if(!confirm('إلغاء هذه الشهادة نهائيًا؟'))return;b.disabled=true;try{const r=await fetch('/admin/certificates/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:b.dataset.revokeCertificate})});if(!r.ok)throw Error();location.reload()}catch{document.getElementById('revokeStatus').textContent='تعذر إلغاء الشهادة';b.disabled=false}}))",'text/javascript')
+ if(path==='certificate-admin.js')return send("document.querySelectorAll('[data-revoke-certificate]').forEach(b=>b.addEventListener('click',async()=>{if(!confirm(document.documentElement.lang==='en'?'Permanently revoke this certificate?':'إلغاء هذه الشهادة نهائيًا؟'))return;b.disabled=true;try{const r=await fetch('/admin/certificates/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:b.dataset.revokeCertificate})});if(!r.ok)throw Error();location.reload()}catch{document.getElementById('revokeStatus').textContent=document.documentElement.lang==='en'?'Could not revoke certificate.':'تعذر إلغاء الشهادة';b.disabled=false}}))",'text/javascript')
  if(path==='certificate.js')return send("document.getElementById('issueCertificate')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;try{const r=await fetch('/certificates/issue',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error();location.reload()}catch{document.getElementById('certificateStatus').textContent='تعذر إصدار الشهادة';b.disabled=false}})",'text/javascript')
  if(path==='reference.js')return send(referenceJS,'text/javascript')
  if(path==='theme.js')return send(themeJS,'text/javascript')
@@ -263,6 +268,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(!identity)return ['learn','lab','account','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates'].includes(path)?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
+ verifiedOwner=admin
  if(!admin&&(path==='admin'||path.startsWith('admin/')||path==='api/admin'||path.startsWith('api/admin/')))fail('للإدارة فقط',403)
  let user=await q('SELECT * FROM users WHERE id=?',id).first()
  if(!user){
@@ -456,7 +462,12 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  return send(head+'<title>Academy 2.0 | Harrab Cloud Academy</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderAccessFoundationBody({...state,editable:state.enabled===true&&(await readRuntimeConfig(db)).enabled},locale)+'</main><script src="/academy-v2-drafts.js" defer></script></body></html>')
  }
  if(path==='admin'&&!admin)fail('للإدارة فقط',403)
- if(path==='account'||path==='admin')return send((locale==='en'?pageEnglish:page)(path==='admin'))
+ if(path==='account'||path==='admin'){
+  if(post)fail('طريقة غير مقبولة',405);
+  const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+  const activated=admin&&path==='admin'?(await readRuntimeConfig(db)).enabled:false;
+  return send(head+'<title>Academy | '+(path==='admin'?'Operations':'Membership')+'</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderStudioOperations(locale,path==='admin',activated)+'</main><script src="/academy-studio-operations.js" defer></script></body></html>');
+ }
  if(path==='portal.js'||path==='gate.js')return send(assets[path],'text/javascript')
  const log=(action,target,details='')=>q('INSERT INTO journal(stamp,actor,action,target,details) VALUES(?,?,?,?,?)',now,id,action,target,details).run()
  const history=()=>rows('SELECT kind,item,value,stamp FROM activity WHERE uid=? ORDER BY stamp DESC',id)
@@ -579,7 +590,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='admin/certificates'&&!post){
  if(!admin)fail('للإدارة فقط',403)
  const certs=await rows("SELECT r.data,u.email FROM records r JOIN users u ON u.id=r.id WHERE r.kind='certificate' ORDER BY (r.data::jsonb->>'issued')::bigint DESC LIMIT 200")
- return send(top+`<title>إدارة الشهادات | Academy Harrab</title></head><body>${nav(true)}<main class="wrap portal"><section class="academyBanner"><h1>إدارة الشهادات</h1><a href="/admin/overview">العودة إلى الإدارة</a></section><section>${certs.map(row=>{const c=JSON.parse(row.data);return '<article><h3>'+esc(row.email)+'</h3><p>'+esc(c.token)+'</p><p>'+(c.revoked?'ملغاة':'صالحة')+'</p>'+(c.revoked?'':'<button class="btn" data-revoke-certificate="'+esc(c.token)+'">إلغاء الشهادة</button>')+'</article>'}).join('')||'<p>لا توجد شهادات.</p>'}</section><p id="revokeStatus" role="status"></p><script src="/certificate-admin.js"></script></main></body></html>`)
+ const t=(en,ar)=>locale==='en'?en:ar,head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+ return send(head+'<title>'+t('Certificate management','إدارة الشهادات')+' | Harrab Cloud Academy</title></head><body>'+nav(true)+'<main class="wrap portal"><section class="academyBanner"><h1>'+t('Certificate management','إدارة الشهادات')+'</h1><p>'+t('Review issued certificates and revoke only when necessary.','راجع الشهادات الصادرة وألغها عند الضرورة فقط.')+'</p><a class="btn" href="/admin/v2/overview">'+t('Control center','مركز التحكم')+'</a></section><section><div class="grid">'+(certs.map(row=>{const c=JSON.parse(row.data);return '<article><h3 dir="ltr">'+esc(row.email)+'</h3><p><code dir="ltr">'+esc(c.token)+'</code></p><p>'+ (c.revoked?t('Revoked','ملغاة'):t('Valid','صالحة'))+'</p>'+(c.revoked?'':'<button class="btn" data-revoke-certificate="'+esc(c.token)+'">'+t('Revoke certificate','إلغاء الشهادة')+'</button>')+'</article>'}).join('')||'<p>'+t('No certificates issued.','لا توجد شهادات.')+'</p>')+'</div><p id="revokeStatus" role="status"></p></section></main><script src="/certificate-admin.js" defer></script></body></html>');
+
  }
  if(path==='certificates/pdf'&&!post){
  const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first()
@@ -839,14 +852,14 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
    const edits=await rows("SELECT id,data::jsonb->>'title' title,(data::jsonb->>'unit')::int unit,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='lesson' ORDER BY id LIMIT 5001")
    const units=await rows("SELECT id,data::jsonb->'fields'->>0 title FROM records WHERE kind='unit' ORDER BY id LIMIT 501")
    const activity=await rows("SELECT kind,item,value FROM activity WHERE uid=? AND kind IN ('done','last') ORDER BY stamp DESC,item LIMIT 6002",id)
-   return json(readerCatalog(C.parts,C.units,edits,units,activity))
+   return json(readerCatalog(C.parts,C.units,edits,units,activity,locale,C.translations?.en))
   }
   if(path==='api/v2/lesson'){
    if(post)fail('طريقة غير مقبولة',405)
    if(url.searchParams.getAll('id').length!==1)fail('درس غير صالح')
    const lessonId=validateLessonId(key)
    if(!(await titles()).has(lessonId))fail('الدرس غير متاح',404)
-   return json(projectLesson(await readLesson(lessonId),lessonId))
+   return json(projectLesson(await readLesson(lessonId),lessonId,locale,C.translations?.en?.lessons?.[lessonId]))
   }
   if(!post)fail('طريقة غير مقبولة',405)
   const input=validateReaderProgress(body)

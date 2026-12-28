@@ -15,13 +15,22 @@ export function t(locale,key){
  if(!pair)throw Error('Unknown translation key: '+key)
  return pair[locale==='en'?1:0]
 }
+const languagePaths=new Set(['/','/courses','/about','/practice','/login','/register','/logout','/dashboard','/learn','/study','/roadmap','/lab','/library','/reference','/portfolio','/exams','/certificates','/account','/settings','/notifications','/achievements','/help','/admin','/admin/overview','/admin/analytics','/admin/certificates','/admin/v2/overview','/admin/v2/students','/admin/v2/access','/admin/v2/plans','/admin/v2/curriculum-import','/admin/v2/releases','/admin/v2/activation','/admin/v2/subscriptions','/admin/v2/support','/admin/v2/platform-settings','/admin/v2/curriculum','/admin/v2/curriculum/node','/admin/v2/student','/admin/v2/access-preview','/admin/password-reset','/password/recover','/security/totp']);
+const permittedQueries=Object.freeze({'/learn':['lesson'],'/lab':['project'],'/reference':['id'],'/library':['q'],'/admin/v2/students':['q','limit','cursor'],'/admin/v2/student':['id'],'/admin/v2/curriculum':['q','page','nodePage'],'/admin/v2/curriculum/node':['id'],'/admin/v2/activation':['release'],'/admin/v2/access-preview':['uid','release']});
+export function safeLanguageReturn(value){
+ if(typeof value!=='string'||value.length>1024||!value.startsWith('/')||value.startsWith('//')||value.includes('\\')||/[\r\n\u0000]/.test(value))return '/';
+ let url;try{url=new URL(value,'https://academy.invalid')}catch{return '/'}
+ if(url.origin!=='https://academy.invalid'||!languagePaths.has(url.pathname)||url.hash)return '/';
+ const permitted=permittedQueries[url.pathname]||[],query=new URLSearchParams();
+ for(const [key,val] of url.searchParams){if(key==='lang')continue;if(!permitted.includes(key)||query.has(key)||val.length>400||/[\r\n\u0000]/.test(val))return '/';query.append(key,val)}
+ return url.pathname+(query.size?'?'+query.toString():'');
+}
 export function languageResponse(req){
  if(req.method!=='POST'||req.headers.get('origin')!==new URL(req.url).origin)return new Response('Forbidden',{status:403})
  return req.text().then(body=>{
  const form=new URLSearchParams(body),lang=form.get('lang')
  if(!locales.includes(lang))return new Response('Invalid language',{status:400})
- const allowed=new Set(['/','/courses','/about','/practice','/login','/register','/logout','/dashboard','/learn','/study','/roadmap','/lab','/library','/reference','/portfolio','/exams','/certificates','/account','/settings','/notifications','/achievements','/help','/admin','/admin/overview','/admin/analytics','/admin/certificates','/admin/v2/overview','/admin/v2/students','/admin/v2/access','/admin/v2/plans','/admin/v2/curriculum-import','/admin/v2/releases','/admin/v2/activation','/admin/v2/subscriptions','/admin/v2/support','/admin/v2/platform-settings','/admin/v2/curriculum']);
- const requested=form.get('returnTo'),destination=allowed.has(requested)?requested:'/';
+ const destination=safeLanguageReturn(form.get('returnTo'));
  return new Response(null,{status:303,headers:{Location:destination,'Set-Cookie':'academy_lang='+lang+'; Path=/; Secure; SameSite=Lax; Max-Age=31536000','Cache-Control':'no-store'}})
  })
 }
