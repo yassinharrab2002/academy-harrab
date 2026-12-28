@@ -173,6 +173,21 @@ CREATE TABLE v2_release_candidates (
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- One current server-owned challenge per account and unit. Existing attempts remain authoritative.
+CREATE TABLE v2_assessment_challenges (
+ uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ unit integer NOT NULL CHECK(unit BETWEEN 0 AND 499),
+ token_hash text NOT NULL UNIQUE CHECK(token_hash ~ '^[a-f0-9]{64}$'),
+ bank_digest text NOT NULL CHECK(bank_digest ~ '^[a-f0-9]{64}$'),
+ attempt integer NOT NULL CHECK(attempt BETWEEN 1 AND 1000000),
+ issued_at bigint NOT NULL CHECK(issued_at>0),
+ expires_at bigint NOT NULL CHECK(expires_at=issued_at+1800),
+ state text NOT NULL CHECK(state IN ('open','settled')),
+ submission_digest text CHECK(submission_digest ~ '^[a-f0-9]{64}$'),
+ result jsonb CHECK(jsonb_typeof(result)='object'),
+ PRIMARY KEY(uid,unit),
+ CHECK((state='open' AND result IS NULL AND submission_digest IS NULL) OR (state='settled' AND result IS NOT NULL AND submission_digest IS NOT NULL))
+);
 CREATE TABLE v2_policy_audit (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,

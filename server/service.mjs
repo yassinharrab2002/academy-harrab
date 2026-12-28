@@ -1,3 +1,5 @@
+import {assessmentOverview,startAssessment,submitAssessment} from './v2/assessment.mjs'
+import {renderAssessmentCenter,assessmentScript,assessmentCSS} from './v2/assessment-ui.mjs'
 import {renderPythonLab,pythonLabScript,pythonLabCSS} from './v2/lab-ui.mjs'
 import {validateLessonId,projectLesson,readerCatalog,validateReaderProgress} from './v2/lesson-reader.mjs'
 import {renderLessonReader,lessonReaderScript,lessonReaderCSS} from './v2/lesson-reader-ui.mjs'
@@ -182,6 +184,8 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
+ if(path==='academy-v2-assessment.js')return send(assessmentScript,'text/javascript')
+ if(path==='academy-v2-assessment.css')return send(assessmentCSS,'text/css')
  if(path==='academy-v2-lab.js')return send(pythonLabScript,'text/javascript')
  if(path==='academy-v2-lab.css')return send(pythonLabCSS,'text/css')
  if(path==='academy-v2-reader.css')return send(lessonReaderCSS,'text/css')
@@ -514,7 +518,11 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  return json({certificate:JSON.parse(record.data)})
  }
  if(path==='certificates'){const record=await q("SELECT data FROM records WHERE kind='certificate' AND id=?",id).first();return send(certificateCenter(await rows('SELECT unit,score,threshold FROM attempts WHERE uid=?',id),record?JSON.parse(record.data):null))}
- if(path==='exams')return send(examCenter(await rows('SELECT unit,attempt,stamp,score,threshold FROM attempts WHERE uid=? ORDER BY stamp DESC,attempt DESC',id)))
+ if(path==='exams'){
+ if(post)fail('طريقة غير مقبولة',405)
+ const state=await assessmentOverview(db,C,id),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top
+ return send(head+'<title>Academy Harrab | Assessment center</title><link rel="stylesheet" href="/academy-v2-learning.css"><link rel="stylesheet" href="/academy-v2-assessment.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderAssessmentCenter(state,locale)+'</main><script src="/academy-v2-assessment.js" defer></script>'+ecosystemFooter(locale)+'</body></html>')
+ }
  if(path==='study')return send(studyPage(await titles(),await history(),await week(false),await rows('SELECT item,json_array_length(versions::json) n FROM drafts WHERE uid=? ORDER BY updated DESC',id)))
  if(path==='settings'){const sessions=await q('SELECT count(*) AS n FROM sessions WHERE uid=? AND expires>extract(epoch from now())',id).first();return send((locale==='en'?settingsPageEnglish:settingsPage)(email,admin,plan,user.joined,sessions.n,new URL(req.url).searchParams.get('password')==='changed'))}
 
@@ -667,6 +675,13 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  const meter=await used()
  if(!admin&&(!meter||!Number.isSafeInteger(Number(meter.until))||!Number.isSafeInteger(Number(meter.spent))||meter.until<=now||meter.spent<0||meter.spent>limit))fail('ابدأ جلسة الدراسة من حسابك',402)
+ if(['api/v2/assessment/start','api/v2/assessment/submit'].includes(path)){
+ if(!post)fail('طريقة غير مقبولة',405)
+ try{
+  const context={actor:id,admin,day,now}
+  return json(await (path.endsWith('/start')?startAssessment(db,C,context,body):submitAssessment(db,C,context,body)))
+ }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
  if(['api/v2/learning-catalog','api/v2/lesson','api/v2/learning-progress'].includes(path)){
  try{
   if(path==='api/v2/learning-catalog'){
