@@ -96,7 +96,7 @@ test('actual owner-only service route works against a strictly read-only synthet
     async all(){
      if(sql.startsWith('SELECT id,data FROM records WHERE kind='))return {results:args[0]==='owner'?[{id:'primary',data:JSON.stringify({uid:'owner-id'})}]:[]};
      if(sql.startsWith('SELECT p.profile_key'))return {results:[{profile_key:'free',plan_id:null,revision:0,published:false,all_tracks:false,enabled_features:0,daily_minutes:0,monthly_minutes:0,exam_attempts:0}]};
-     if(sql.includes("FROM records WHERE kind='project'")||sql.includes('FROM drafts WHERE uid=')||sql.includes('FROM attempts WHERE uid=')||sql.startsWith("SELECT id,data FROM records WHERE kind='exam'")||sql.startsWith('SELECT id,data::jsonb->')||sql.includes('FROM activity WHERE uid=')||sql.includes('FROM usage WHERE uid='))return {results:[]};
+     if(sql.includes("FROM records WHERE kind='project'")||sql.includes('FROM drafts WHERE uid=')||sql.includes('FROM ide_project_workspaces WHERE uid=')||sql.includes('FROM attempts WHERE uid=')||sql.startsWith("SELECT id,data FROM records WHERE kind='exam'")||sql.startsWith('SELECT id,data::jsonb->')||sql.includes('FROM activity WHERE uid=')||sql.includes('FROM usage WHERE uid='))return {results:[]};
      if(sql.startsWith('SELECT id,title_ar,title_en FROM v2_curriculum_nodes'))return {results:[]};
      if(sql.startsWith('SELECT revision,saved_at FROM v2_platform_settings_versions'))return {results:[]};
      if(sql.startsWith('SELECT profile_key,feature_key')||sql.startsWith('SELECT profile_key,track_id')||sql.startsWith('SELECT id,name,description,currency,price_minor'))return {results:[]};

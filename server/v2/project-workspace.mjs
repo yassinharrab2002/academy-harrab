@@ -29,7 +29,7 @@ async function loadProject(tx,course,id,access,now){
  if(access)assertActiveProject(access,course,id,edit,now);
  return projectView(course,id,edit??{});
 }
-async function authorizeItem(tx,course,item,access,now){
+export async function authorizeItem(tx,course,item,access,now){
  if(item==='lab'){if(access&&!trackAllowed(access,['catalog','lab','drafts'],now))fail('DRAFT_SCOPE_DENIED',403);return}
  if(typeof item==='string'&&/^p(?:0|[1-9][0-9]{0,2})$/.test(item)){await loadProject(tx,course,item.slice(1),access,now);if(access)requireUnit(access,Number(item.slice(1)),['catalog','projects','lab','drafts'],now);return}
  fail('DRAFT_ITEM_UNAVAILABLE',404);
@@ -67,17 +67,18 @@ export async function projectOverview(db,course,actor){
  const edits=await rows("SELECT id,(data::jsonb->>'hidden')::boolean hidden FROM records WHERE kind='project' ORDER BY id LIMIT 501");
  const units=await rows("SELECT id,data::jsonb->'fields'->>0 title FROM records WHERE kind='unit' ORDER BY id LIMIT 501");
  const drafts=await rows("SELECT item,updated,json_array_length(versions::json) n FROM drafts WHERE uid=? AND (item='lab' OR item ~ '^p[0-9]{1,3}$') ORDER BY updated DESC LIMIT 501",actor);
+ const ide=await rows('SELECT project_id,revision,updated_at FROM ide_project_workspaces WHERE uid=? ORDER BY updated_at DESC LIMIT 1000',actor);
  const passed=await rows("SELECT item FROM activity WHERE uid=? AND kind='passed' AND value='1' LIMIT 501",actor);
  const projects=Object.keys(course.projects??{}).filter(id=>idRE.test(id)&&course.projects[id]&&(edits.find(e=>e.id===id)?.hidden??course.projects[id].hidden)!==true).sort((a,b)=>Number(a)-Number(b)).map(id=>{
   const d=drafts.find(x=>x.item==='p'+id),title=units.find(u=>u.id===id)?.title??course.units?.[Number(id)]?.[0]??course.projects[id]?.title;
-  return {id,unit:Number(id),title:clip(title,160),versions:Number(d?.n??0),updated:d?.updated??null,selfReviewed:passed.some(r=>r.item===id)};
+  const workspace=ide.find(w=>w.project_id===id);return {id,unit:Number(id),title:clip(title,160),versions:Number(d?.n??0),ideVersions:Math.min(5,Number(workspace?.revision??0)),updated:Math.max(d?.updated??0,Number(workspace?.updated_at??0))||null,selfReviewed:passed.some(r=>r.item===id)};
  });
  const lab=drafts.find(x=>x.item==='lab');return {projects,labVersions:Number(lab?.n??0),reviewed:projects.filter(p=>p.selfReviewed).length};
 }
 
 export async function activeProjectOverview(db,course,uid,now){
  const a=await activeToolMetadata(db,uid,now),state=await projectOverview(db,course,uid);
- const projects=state.projects.filter(p=>unitAllowed(a,p.unit,['catalog','projects','lab'],now)&&a.runtime.engine.projectFingerprints.has(p.id)).map(p=>{const draftsAllowed=unitAllowed(a,p.unit,['catalog','projects','lab','drafts'],now);return {...p,draftsAllowed,versions:draftsAllowed?p.versions:null,updated:draftsAllowed?p.updated:null}});
+ const projects=state.projects.filter(p=>unitAllowed(a,p.unit,['catalog','projects','lab'],now)&&a.runtime.engine.projectFingerprints.has(p.id)).map(p=>{const draftsAllowed=unitAllowed(a,p.unit,['catalog','projects','lab','drafts'],now);return {...p,draftsAllowed,versions:draftsAllowed?p.versions:null,ideVersions:draftsAllowed?p.ideVersions:null,updated:draftsAllowed?p.updated:null}});
  const labAllowed=trackAllowed(a,['catalog','lab'],now);
  const labDraftsAllowed=trackAllowed(a,['catalog','lab','drafts'],now);return {projects,reviewed:projects.filter(p=>p.selfReviewed).length,labAllowed,labDraftsAllowed,labVersions:labDraftsAllowed?state.labVersions:null};
 }

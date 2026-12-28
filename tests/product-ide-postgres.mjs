@@ -20,6 +20,18 @@ try{
  for(let i=2;i<=7;i++){r=await saveIDEWorkspace(db,ctx(a),{revision:i-1,files:body('VERSION'+i)});assert.equal(r.revision,i)}
  assert.deepEqual(r.history.map(x=>x.revision),[7,6,5,4,3]);await assert.rejects(ownIDEWorkspace(db,ctx(a),'1'),/WORKSPACE_VERSION_NOT_FOUND/);
  assert.equal((await ownIDEWorkspace(db,ctx(a),'3')).files.find(x=>x.name==='main.py').code,'VERSION3');
+ const syntheticCourse={projects:{0:{title:'Calculator',starter:'print(1)'},1:{title:'Files',starter:'print(2)'}},units:[['One'],['Two']]};
+ const p0={project:'0',course:syntheticCourse},p1={project:'1',course:syntheticCourse};
+ assert.equal((await saveIDEWorkspace(db,ctx(a),{revision:0,files:body('PROJECT0')},p0)).revision,1);
+ assert.equal((await ownIDEWorkspace(db,ctx(a),null,p1)).revision,0);assert.equal((await ownIDEWorkspace(db,ctx(b),null,p0)).revision,0);
+ assert.equal((await saveIDEWorkspace(db,ctx(a),{revision:0,files:body('PROJECT1')},p1)).revision,1);
+ assert.equal((await ownIDEWorkspace(db,ctx(a),null,p0)).files[0].code,'PROJECT0');assert.equal((await ownIDEWorkspace(db,ctx(a),null,p1)).files[0].code,'PROJECT1');
+ await assert.rejects(saveIDEWorkspace(db,ctx(a),{revision:0,files:body('stale')},p0),/WORKSPACE_CHANGED/);
+ await assert.rejects(ownIDEWorkspace(db,ctx(a),null,{project:'9',course:syntheticCourse}),/PROJECT_UNAVAILABLE/);
+ await assert.rejects(ownIDEWorkspace(db,ctx(b),'1',p0),/WORKSPACE_VERSION_NOT_FOUND/);
+ await pool.query("INSERT INTO records(kind,id,data) VALUES('project','1',$1)",[JSON.stringify({hidden:true})]);
+ await assert.rejects(ownIDEWorkspace(db,ctx(a),null,p1),/PROJECT_UNAVAILABLE/);
+ await pool.query("DELETE FROM records WHERE kind='project' AND id='1'");
  const restored=await saveIDEWorkspace(db,ctx(a),{revision:7,files:(await ownIDEWorkspace(db,ctx(a),'3')).files});assert.equal(restored.revision,8);
  await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[a]);await assert.rejects(ownIDEWorkspace(db,ctx(a)),/ACCOUNT_UNAVAILABLE/);
  assert.equal((await ownIDEWorkspace(db,ctx(b))).revision,0);
@@ -31,7 +43,7 @@ try{
   const response=await request('/admin/product/'+section+'?lang=en',ownerIdentity);assert.equal(response.status,200);assert.match(await response.text(),new RegExp('data-owner-product="'+section+'"'));
  }
  const overview=await readAdminProduct(db,owner,{section:'overview',day,now,course:{parts:[]}});assert.equal(overview.students,2);assert.equal(overview.learners,1);
- const labs=await readAdminProduct(db,owner,{section:'lab',day,now,course:{parts:[]}});assert.equal(labs.workspaces,1);assert.equal(labs.versions,5);assert.doesNotMatch(JSON.stringify(labs),/VERSION3/);
+ const labs=await readAdminProduct(db,owner,{section:'lab',day,now,course:{parts:[]}});assert.equal(labs.workspaces,1);assert.equal(labs.versions,5);assert.equal(labs.projects,2);assert.equal(labs.project_versions,2);assert.doesNotMatch(JSON.stringify(labs),/VERSION3/);
  await pool.query('UPDATE users SET blocked=1 WHERE id=$1',[owner]);assert.equal((await request('/admin/product/overview',ownerIdentity)).status,403);
  console.log('ACADEMY_PRODUCT_OWNER_REAL_POSTGRES_ROUTES_AGGREGATES_OK');
  console.log('ACADEMY_IDE_REAL_POSTGRES_ISOLATION_HISTORY_LEASE_OK');

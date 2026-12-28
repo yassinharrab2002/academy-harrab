@@ -1,5 +1,6 @@
 import {IDE_LIMITS} from './ide-runtime.mjs';
 import {verifyStudyActor} from '../v2/assessment.mjs';
+import {authorizeItem} from '../v2/project-workspace.mjs';
 import {trackAllowed} from '../v2/active-tools.mjs';
 import {DraftPolicyError} from '../v2/draft-policy.mjs';
 const fail=(name,status=400)=>{throw new DraftPolicyError(name,status)};
@@ -16,25 +17,34 @@ export function normalizeWorkspaceFiles(rows){
 }
 function versionId(v){if(typeof v!=='string'||!/^[1-9][0-9]{0,9}$/.test(v)||Number(v)>=2147483647)fail('INVALID_WORKSPACE_VERSION');return Number(v)}
 const txFn=(db,fn)=>{if(typeof db.withTransaction!=='function')fail('ATOMIC_STORAGE_UNAVAILABLE',503);return db.withTransaction(fn)};
-async function authorize(tx,ctx){if(!ctx||typeof ctx.actor!=='string'||!ctx.actor||ctx.actor.length>256||!Number.isSafeInteger(ctx.now)||ctx.now<1)fail('INVALID_WORKSPACE_ACTOR');const access=await verifyStudyActor(tx,ctx);if(access&&!trackAllowed(access,['catalog','lab','drafts'],ctx.now))fail('DRAFT_SCOPE_DENIED',403);}
-async function history(tx,uid){const {results}=await tx.prepare('SELECT revision,created_at FROM ide_workspace_versions WHERE uid=? ORDER BY revision DESC LIMIT 5').bind(uid).all();return results.map(r=>({revision:Number(r.revision),createdAt:Number(r.created_at)}))}
-export async function ownIDEWorkspace(db,ctx,version=null){
- return txFn(db,async tx=>{await authorize(tx,ctx);const row=await tx.prepare('SELECT revision,files,updated_at FROM ide_workspaces WHERE uid=?').bind(ctx.actor).first();
-  if(version!==null){const id=versionId(version),snap=await tx.prepare('SELECT revision,files,created_at FROM ide_workspace_versions WHERE uid=? AND revision=?').bind(ctx.actor,id).first();if(!snap)fail('WORKSPACE_VERSION_NOT_FOUND',404);return {revision:Number(row?.revision||0),version:Number(snap.revision),files:normalizeWorkspaceFiles(snap.files),createdAt:Number(snap.created_at)}}
-  return {revision:Number(row?.revision||0),files:row?normalizeWorkspaceFiles(row.files):null,history:await history(tx,ctx.actor)};
+async function authorize(tx,ctx,scope){if(!ctx||typeof ctx.actor!=='string'||!ctx.actor||ctx.actor.length>256||!Number.isSafeInteger(ctx.now)||ctx.now<1)fail('INVALID_WORKSPACE_ACTOR');const access=await verifyStudyActor(tx,ctx);
+ if(scope.project!==null)await authorizeItem(tx,scope.course,'p'+scope.project,access,ctx.now);
+ else if(access&&!trackAllowed(access,['catalog','lab','drafts'],ctx.now))fail('DRAFT_SCOPE_DENIED',403);
+}
+// All identifiers here are fixed first-party SQL fragments, never request values.
+function storageScope(ctx,{project=null,course=null}={}){
+ if(project!==null&&(typeof project!=='string'||!/^(0|[1-9][0-9]{0,2})$/.test(project)||!course))fail('PROJECT_UNAVAILABLE',404);
+ return project===null?{project,course,table:'ide_workspaces',versions:'ide_workspace_versions',where:'uid=?',keys:'uid',marks:'?',args:[ctx.actor]}:{project,course,table:'ide_project_workspaces',versions:'ide_project_versions',where:'uid=? AND project_id=?',keys:'uid,project_id',marks:'?,?',args:[ctx.actor,project]};
+}
+async function history(tx,s){const {results}=await tx.prepare('SELECT revision,created_at FROM '+s.versions+' WHERE '+s.where+' ORDER BY revision DESC LIMIT 5').bind(...s.args).all();return results.map(r=>({revision:Number(r.revision),createdAt:Number(r.created_at)}))}
+export async function ownIDEWorkspace(db,ctx,version=null,options={}){
+ const s=storageScope(ctx,options);
+ return txFn(db,async tx=>{await authorize(tx,ctx,s);const row=await tx.prepare('SELECT revision,files,updated_at FROM '+s.table+' WHERE '+s.where).bind(...s.args).first();
+  if(version!==null){const id=versionId(version),snap=await tx.prepare('SELECT revision,files,created_at FROM '+s.versions+' WHERE '+s.where+' AND revision=?').bind(...s.args,id).first();if(!snap)fail('WORKSPACE_VERSION_NOT_FOUND',404);return {revision:Number(row?.revision||0),version:Number(snap.revision),files:normalizeWorkspaceFiles(snap.files),createdAt:Number(snap.created_at)}}
+  return {revision:Number(row?.revision||0),files:row?normalizeWorkspaceFiles(row.files):null,history:await history(tx,s)};
  })
 }
-export async function saveIDEWorkspace(db,ctx,body){
+export async function saveIDEWorkspace(db,ctx,body,options={}){
  if(!body||Object.keys(body).length!==2||!Object.hasOwn(body,'files')||!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=2147483646)fail('INVALID_WORKSPACE_REQUEST');
- const files=normalizeWorkspaceFiles(body.files),serialized=JSON.stringify(files);
- return txFn(db,async tx=>{await authorize(tx,ctx);const row=await tx.prepare('SELECT revision,files FROM ide_workspaces WHERE uid=? FOR UPDATE').bind(ctx.actor).first(),revision=Number(row?.revision||0);
+ const files=normalizeWorkspaceFiles(body.files),serialized=JSON.stringify(files),s=storageScope(ctx,options);
+ return txFn(db,async tx=>{await authorize(tx,ctx,s);const row=await tx.prepare('SELECT revision,files FROM '+s.table+' WHERE '+s.where+' FOR UPDATE').bind(...s.args).first(),revision=Number(row?.revision||0);
   if(revision!==body.revision)fail('WORKSPACE_CHANGED',409);
-  if(row&&JSON.stringify(normalizeWorkspaceFiles(row.files))===serialized)return {revision,history:await history(tx,ctx.actor)};
+  if(row&&JSON.stringify(normalizeWorkspaceFiles(row.files))===serialized)return {revision,history:await history(tx,s)};
   const next=revision+1;
-  if(row){const r=await tx.prepare('UPDATE ide_workspaces SET files=?::jsonb,revision=?,updated_at=? WHERE uid=? AND revision=? RETURNING revision').bind(serialized,next,ctx.now,ctx.actor,revision).first();if(!r)fail('WORKSPACE_CHANGED',409)}
-  else {const r=await tx.prepare('INSERT INTO ide_workspaces(uid,revision,files,updated_at) VALUES(?,?,?::jsonb,?) ON CONFLICT(uid) DO NOTHING RETURNING revision').bind(ctx.actor,next,serialized,ctx.now).first();if(!r)fail('WORKSPACE_CHANGED',409)}
-  await tx.prepare('INSERT INTO ide_workspace_versions(uid,revision,files,created_at) VALUES(?,?,?::jsonb,?)').bind(ctx.actor,next,serialized,ctx.now).run();
-  await tx.prepare('DELETE FROM ide_workspace_versions WHERE uid=? AND revision<=?').bind(ctx.actor,next-5).run();
-  return {revision:next,history:await history(tx,ctx.actor)};
+  if(row){const r=await tx.prepare('UPDATE '+s.table+' SET files=?::jsonb,revision=?,updated_at=? WHERE '+s.where+' AND revision=? RETURNING revision').bind(serialized,next,ctx.now,...s.args,revision).first();if(!r)fail('WORKSPACE_CHANGED',409)}
+  else {const r=await tx.prepare('INSERT INTO '+s.table+'('+s.keys+',revision,files,updated_at) VALUES('+s.marks+',?,?::jsonb,?) ON CONFLICT('+s.keys+') DO NOTHING RETURNING revision').bind(...s.args,next,serialized,ctx.now).first();if(!r)fail('WORKSPACE_CHANGED',409)}
+  await tx.prepare('INSERT INTO '+s.versions+'('+s.keys+',revision,files,created_at) VALUES('+s.marks+',?,?::jsonb,?)').bind(...s.args,next,serialized,ctx.now).run();
+  await tx.prepare('DELETE FROM '+s.versions+' WHERE '+s.where+' AND revision<=?').bind(...s.args,next-5).run();
+  return {revision:next,history:await history(tx,s)};
  })
 }

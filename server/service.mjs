@@ -22,7 +22,7 @@ import {reserveV2StudyLease} from './v2/study-lease.mjs'
 import {publicReleaseModel,renderPublicRelease} from './v2/public-runtime.mjs'
 import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
 import {renderAccessPreview} from './v2/access-preview-ui.mjs'
-import {projectId,projectOverview,activeProjectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
+import {projectId,projectView,projectOverview,activeProjectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
 import {renderProjectOverview,projectOverviewScript,renderProjectSession,projectSessionScript,projectCSS} from './v2/project-ui.mjs'
 import {assessmentOverview,activeAssessmentOverview,startAssessment,submitAssessment} from './v2/assessment.mjs'
 import {renderAssessmentCenter,assessmentScript,assessmentCSS} from './v2/assessment-ui.mjs'
@@ -319,7 +319,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  let body={}
  if(post){
  if(req.headers.get('origin')!==url.origin||req.headers.get('content-type')!=='application/json')fail('طلب غير مسموح',403)
- const s=await req.text();if(s.length>50000)fail('النص طويل جدًا')
+ const s=await req.text();if(s.length>(path==='api/product/ide-workspace'?200000:50000))fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
  }
@@ -336,10 +336,10 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(path==='api/product/ide-workspace'){
   try{
-   const version=url.searchParams.get('version');
-   if(url.searchParams.getAll('version').length>1||[...url.searchParams.keys()].some(k=>k!=='version')||post&&version!==null)fail('طلب غير صالح',400);
+   const version=url.searchParams.get('version'),project=url.searchParams.get('project');
+   if([...url.searchParams.keys()].some(k=>!['version','project'].includes(k)||url.searchParams.getAll(k).length!==1)||post&&version!==null)fail('طلب غير صالح',400);
    const ctx={actor:id,admin,day,now,active:runtime?.enabled===true};
-   return post?json({success:true,data:await saveIDEWorkspace(db,ctx,body)}):json(await ownIDEWorkspace(db,ctx,version));
+   return post?json({success:true,data:await saveIDEWorkspace(db,ctx,body,{project,course:C})}):json(await ownIDEWorkspace(db,ctx,version,{project,course:C}));
   }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(path==='api/product/profile'){
@@ -864,10 +864,18 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(path==='ide'){
   if(post)fail('طريقة غير مقبولة',405);
-  // The new local IDE uses the same catalog/lab entitlement as the existing free lab.
-  let canSave=true;if(runtime?.enabled){try{canSave=(await activeLabPolicy(db,id,null,now)).canSave}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}}
+  const project=url.searchParams.get('project');
+  if([...url.searchParams.keys()].some(k=>!['project','lang'].includes(k)||url.searchParams.getAll(k).length!==1))fail('INVALID_QUERY',400);
+  let canSave=true;
+  try{
+   if(project!==null){projectId(C,project);const row=await q("SELECT data FROM records WHERE kind='project' AND id=?",project).first();projectView(C,project,row?JSON.parse(row.data):{});}
+   if(runtime?.enabled)canSave=(await activeLabPolicy(db,id,project,now)).canSave;
+  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
-  return send(head+'<title>Academy | Python IDE</title><link rel="stylesheet" href="/academy-ide.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderLocalIDE(locale,canSave)+'</main><script src="/academy-ide.js" defer></script></body></html>');
+  const seed=project===null?null:[{name:'main.py',code:'# Project '+project+'\n'}];
+  const instructions=project===null?'':'<section class="product-panel"><p>'+ (locale==='en'?'Project #':'المشروع رقم ')+esc(project)+'</p><a href="/lab?project='+esc(project)+'">'+(locale==='en'?'Project instructions and earlier drafts':'تعليمات المشروع والمسودات السابقة')+'</a></section>';
+  return send(head+'<title>Academy | Python IDE</title><link rel="stylesheet" href="/academy-ide.css"></head><body>'+nav(true)+'<main class="wrap portal">'+instructions+renderLocalIDE(locale,canSave,false,seed,project)+'</main><script src="/academy-ide.js" defer></script></body></html>');
+
  }
  if(path==='lab'){
  if(post)fail('طريقة غير مقبولة',405)

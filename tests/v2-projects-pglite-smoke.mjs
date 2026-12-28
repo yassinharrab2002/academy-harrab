@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {ownProject,ownDraft,recordProjectReview,projectOverview} from '../server/v2/project-workspace.mjs';
 if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE to an isolated PGlite package entry');
@@ -12,6 +13,7 @@ try{
  CREATE TABLE activity(uid text,kind text,item text,value text,stamp integer,PRIMARY KEY(uid,kind,item));
  INSERT INTO users(id) VALUES('s'),('other');
  INSERT INTO usage VALUES('s','2026-12-28',15,1015),('other','2026-12-28',15,1015);`);
+ await pg.exec(readFileSync(new URL('../migrations/0008_ide_project_workspaces.sql',import.meta.url),'utf8'));
  const adapter=conn=>({prepare(sql){let i=0,args=[];const query=sql.replaceAll('?',()=>'$'+(++i)),run=()=>conn.query(query,args);return {bind(...v){args=v;return this},run,async first(){return (await run()).rows[0]},async all(){return {results:(await run()).rows}}}}});
  const db={...adapter(pg),withTransaction:fn=>pg.transaction(tx=>fn(adapter(tx)))};
  const course={projects:{0:{desc:'Create a calculator',starter:'print(1)',solution:'SECRET',tests:'SECRET'}},units:[['Arithmetic']]};
