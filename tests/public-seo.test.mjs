@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PUBLIC_SEO_PATHS,publicSeoUrl,academyMetadata,academySitemap,academyRobots,publicIndexPaths,publicLocaleLinks,indexNowProof} from '../server/public-seo.mjs';
+import {academySearchFaq,renderAcademySearchFaqItems,academyLlms} from '../server/five-axis-content.mjs';
 const origin='https://academy.harrab-cloud.space';
 const runtime=(availability='available',catalog='visible')=>({enabled:true,engine:{settings:{availability,catalog,default_locale:'en'}}});
 test('public locale URLs are independent, canonical, reciprocal and valid without a cookie',()=>{
@@ -14,7 +15,7 @@ test('public locale URLs are independent, canonical, reciprocal and valid withou
    const data=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
    const site=data['@graph'].find(x=>x['@type']==='WebSite');
    assert.equal(site.name,'Harrab Cloud Academy');assert.ok(site.alternateName.includes('Academy Harrab'));
-   assert.equal(data['@graph'].find(x=>x['@type']==='WebPage').url,url);
+   assert.equal(data['@graph'].find(x=>['WebPage','FAQPage'].includes(x['@type'])).url,url);
    assert.equal(site.publisher['@id'],origin+'/#organization');
    assert.doesNotMatch(html,/AggregateRating|reviewCount|OfferCatalog|SearchAction|COURSE_KEY/);
   }
@@ -62,4 +63,27 @@ test('IndexNow proof is disabled by default and only returns the exact configure
  assert.equal(response.status,200);assert.equal(await response.text(),key);assert.match(response.headers.get('X-Robots-Tag'),/noindex/);
  assert.equal(await indexNowProof('/'+key+'.txt','HEAD',key).text(),'');
  assert.equal(indexNowProof('/'+key+'.txt','POST',key).status,405);
+});
+
+test('public Academy FAQ is localized, visible and matches the graph',()=>{
+ for(const lang of ['ar','en']){
+  const html=academyMetadata(origin,'/',lang);
+  const graph=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1])['@graph'];
+  const faq=graph.find(x=>x['@type']==='FAQPage');
+  assert.ok(faq); assert.equal(faq.mainEntity.length,4);
+  const rows=academySearchFaq(lang),visible=renderAcademySearchFaqItems(lang);
+  assert.deepEqual(faq.mainEntity.map(x=>({q:x.name,a:x.acceptedAnswer.text})),rows);
+  for(const item of rows){assert.ok(item.a.split(/\s+/u).length>=40&&item.a.split(/\s+/u).length<=60);assert.ok(visible.includes(item.q));}
+  assert.doesNotMatch(academyMetadata(origin,'/',lang,{visible:false}),/FAQPage/);
+ }
+});
+test('training opt-outs and assistant map respect the owner catalogue boundary',()=>{
+ const robots=academyRobots(origin);
+ for(const bot of ['GPTBot','ClaudeBot','Google-Extended'])assert.ok(robots.includes('User-agent: '+bot+'\nDisallow: /'));
+ const full=academyLlms(PUBLIC_SEO_PATHS);
+ assert.ok(full.includes('/courses?lang=ar'));
+ assert.doesNotMatch(full,/\/admin|\/api\/|\/dashboard|\/learn\?/);
+ const maintenance=academyLlms(publicIndexPaths(runtime('maintenance')));
+ assert.ok(maintenance.includes('/practice?lang=ar'));
+ assert.doesNotMatch(maintenance,/\/courses\?lang/);
 });
