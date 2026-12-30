@@ -32,6 +32,7 @@ import {activeLearningSummary,activeReaderCatalog,activeReaderLesson,activeReade
 import {reserveV2StudyLease} from './v2/study-lease.mjs'
 import {publicReleaseModel,renderPublicRelease} from './v2/public-runtime.mjs'
 import {PUBLIC_SEO_PATHS,academyMetadata,academyRobots,academySitemap,publicIndexPaths,publicLocaleLinks,indexNowProof} from './public-seo.mjs';
+import {academyLlms} from './five-axis-content.mjs';
 import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
 import {renderAccessPreview} from './v2/access-preview-ui.mjs'
 import {projectId,projectView,projectOverview,activeProjectOverview,ownProject,ownDraft,recordProjectReview} from './v2/project-workspace.mjs'
@@ -298,6 +299,11 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(['style.css','modern.css','portal.css','hero.svg','sky.svg'].includes(path))return send(assets[path],path.endsWith('svg')?'image/svg+xml':'text/css')
  if(path==='robots.txt'){if(post)fail('طريقة غير مقبولة',405);return send(academyRobots(url.origin),'text/plain')}
+ if(path==='llms.txt'){
+  if(post)fail('طريقة غير مقبولة',405);
+  const runtime=await readRuntimeConfig(db);
+  return send(academyLlms(publicIndexPaths(runtime)),'text/plain');
+ }
  if(path==='sitemap.xml'){
   if(post)fail('طريقة غير مقبولة',405);
   const runtime=await readRuntimeConfig(db),paths=publicIndexPaths(runtime),fallback=runtime.enabled?runtime.engine.settings.default_locale:'ar';
