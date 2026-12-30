@@ -1,4 +1,5 @@
 import {MEDIA_LIMIT,requireMediaOwner} from './product/media-library.mjs';
+import {createAcademyApiAdmission,academyAdmissionReply} from './product/request-admission.mjs';
 import {editorAsset,serveEditorAsset} from './product/ide-assets.mjs';
 import {IDE_FRAME,ideCsp,serveIdeFrame} from './product/ide-runtime.mjs';
 import {fontFile,serveFont} from './product/fonts.mjs';
@@ -28,6 +29,8 @@ async function boot(){
  await setupOwner(pool,env.ADMIN_EMAIL,env.ADMIN_PASSWORD)
  delete env.DB_BOOTSTRAP_URL;delete env.ADMIN_PASSWORD;delete env.COURSE_KEY;delete env.DATABASE_URL
  const db=adapter(pool)
+ const apiAdmission=createAcademyApiAdmission({mode:env.ACADEMY_API_ADMISSION_MODE||'observe'});
+ const admissionReport=setInterval(()=>{const s=apiAdmission.snapshotAndReset();if(s.read.admitted||s.write.admitted||s.read.denied||s.write.denied)console.info('Academy API admission',s)},300000);admissionReport.unref();
  let mediaRequests=0;
  async function route(input){
  if(!['GET','POST','HEAD'].includes(input.method))return new Response('',{status:405})
@@ -73,7 +76,10 @@ async function boot(){
  if(kind==='password/change')return changePassword(pool,req)
  if(kind==='sessions/revoke-others')return revokeOtherSessions(pool,req)
  if(['login','logout','register'].includes(kind))return auth(pool,req,kind)
- return serve(req,db,uploadIdentity||await identity(pool,req))
+ const currentIdentity=uploadIdentity||await identity(pool,req);
+ const admission=apiAdmission.admit({actorId:currentIdentity?.userId,method:req.method,pathname:url.pathname});
+ if(!admission.allowed)return academyAdmissionReply(localeOf(req),admission.retryAfterSeconds);
+ return serve(req,db,currentIdentity)
  }
  const server=http.createServer(async (input,res)=>{
  const mediaPost=input.method==='POST'&&input.url?.split('?')[0]==='/api/admin/product/media-upload';let mediaSlot=false;
@@ -108,7 +114,7 @@ async function boot(){
  server.requestTimeout=30000
  server.listen(port,env.BIND_ADDRESS||'0.0.0.0',()=>console.log('academy ready on port',port))
  let scheduleBusy=false;const scheduler=setInterval(async()=>{if(scheduleBusy)return;scheduleBusy=true;try{const result=await runDueContentSchedule(db,Math.floor(Date.now()/1000));if(result)console.log('Academy scheduled content:',result.state)}catch(e){console.error('Content schedule check:',e.code||e.name)}finally{scheduleBusy=false}},60000);scheduler.unref();
- function stop(){clearInterval(scheduler);server.close(async()=>{await pool.end();process.exit(0)});setTimeout(()=>process.exit(1),15000).unref()}
+ function stop(){clearInterval(admissionReport);clearInterval(scheduler);server.close(async()=>{await pool.end();process.exit(0)});setTimeout(()=>process.exit(1),15000).unref()}
  process.once('SIGTERM',stop);process.once('SIGINT',stop)
 }
 boot().catch(e=>{
