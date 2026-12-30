@@ -1,3 +1,4 @@
+import { academySearchTitle, academySearchPositioning, academyFaqEntities } from './five-axis-content.mjs';
 /** Indexable public academy surfaces only. No user records, grading data, account
  * identifiers, private curriculum, or arbitrary request parameters are serialized. */
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -47,12 +48,13 @@ export function academyRobots(origin){
  // Authentication and noindex headers remain authoritative. Robots alone are not security.
  // Keep public HTML, favicon, styles and script assets crawlable, including ?lang= variants.
  const privatePaths=['/api/','/admin','/login','/register','/logout','/password/','/security/','/sessions/','/learn','/dashboard','/account','/settings','/profile','/u/','/verify-certificate','/certificates','/notifications','/achievements','/help','/ide','/lab','/study','/roadmap','/portfolio','/exams','/library','/reference','/challenges','/course.js','/app.js'];
- return 'User-agent: *\nAllow: /\n'+privatePaths.map(path=>'Disallow: '+path).join('\n')+'\nSitemap: '+originOf(origin)+'/sitemap.xml\n';
+ return 'User-agent: *\nAllow: /\n'+privatePaths.map(path=>'Disallow: '+path).join('\n')+'\n\nUser-agent: GPTBot\nDisallow: /\n\nUser-agent: ClaudeBot\nDisallow: /\n\nUser-agent: Google-Extended\nDisallow: /\n\nSitemap: '+originOf(origin)+'/sitemap.xml\n';
 }
 const safeJson=v=>JSON.stringify(v).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 export function academyMetadata(origin,path,locale,{indexable=true,visible=true,defaultLocale='ar'}={}){
  origin=originOf(origin);path=pathOf(path);locale=localeOf(locale);
- const [title,description]=visible||path==='/practice'?pages[path][locale]:locale==='en'?[brand+' | Programming education','Learn about Harrab Cloud Academy and its programming education platform. Current catalogue availability is controlled by the Academy owner.']:['أكاديمية Harrab Cloud | تعليم البرمجة','تعرّف إلى أكاديمية Harrab Cloud ومنصة تعليم البرمجة. تتحكم الإدارة في إتاحة المنهج العام.'];
+ const search=academySearchTitle(path,locale);
+ const [title,description]=visible||path==='/practice'?(search?[search.title,search.desc]:pages[path][locale]):locale==='en'?[brand+' | Programming education','Learn about Harrab Cloud Academy and its programming education platform. Current catalogue availability is controlled by the Academy owner.']:['أكاديمية Harrab Cloud | تعليم البرمجة','تعرّف إلى أكاديمية Harrab Cloud ومنصة تعليم البرمجة. تتحكم الإدارة في إتاحة المنهج العام.'];
  const url=publicSeoUrl(origin,path,locale);
  const tags='<title>'+esc(title)+'</title><meta name="description" content="'+esc(description)+'"><meta name="robots" content="'+(indexable?'index, follow':'noindex, follow')+'">';
  if(!indexable)return tags;
@@ -60,6 +62,15 @@ export function academyMetadata(origin,path,locale,{indexable=true,visible=true,
  const org={'@type':'Organization','@id':origin+'/#organization',url:origin+'/',name:brand,alternateName:['Academy Harrab','أكاديمية Harrab Cloud'],logo:{'@type':'ImageObject',url:origin+'/academy-icon.svg'},parentOrganization:{'@type':'Organization',name:'Harrab Cloud',url:'https://harrab-cloud.space/','@id':'https://harrab-cloud.space/#organization'}};
  const page={'@type':'WebPage','@id':url+'#webpage',url,name:title,description,inLanguage:locale,isPartOf:{'@id':website['@id']},about:{'@id':org['@id']}};
  const graph=[website,org,page];
+ if(visible){
+  const service={'@type':'Service','@id':origin+'/#service',name:brand,url:publicSeoUrl(origin,'/',locale),description:academySearchPositioning(locale),provider:{'@id':org['@id']}};
+  graph.push(service); page.about={'@id':service['@id']};
+  if(path==='/'){page['@type']='FAQPage';page.mainEntity=academyFaqEntities(locale);}
+  if(path==='/courses'){
+   const course={'@type':'Course','@id':origin+'/courses#python-course',name:locale==='ar'?'مسار تعلم Python':'Python learning path',description,url,provider:{'@id':org['@id']},inLanguage:['ar','en']};
+   page.mainEntity={'@id':course['@id']};graph.push(course);
+  }
+ }
  if(path!=='/')graph.push({'@type':'BreadcrumbList','@id':url+'#breadcrumb',itemListElement:[{'@type':'ListItem',position:1,name:brand,item:publicSeoUrl(origin,'/',locale)},{'@type':'ListItem',position:2,name:title,item:url}]});
  return tags+'<link rel="canonical" href="'+esc(url)+'">'+alternateLinks(origin,path,defaultLocale)+'<meta property="og:type" content="website"><meta property="og:site_name" content="'+brand+'"><meta property="og:title" content="'+esc(title)+'"><meta property="og:description" content="'+esc(description)+'"><meta property="og:url" content="'+esc(url)+'"><meta property="og:image" content="'+esc(origin)+'/academy-icon.svg"><meta property="og:locale" content="'+(locale==='ar'?'ar_MA':'en_US')+'"><script type="application/ld+json">'+safeJson({'@context':'https://schema.org','@graph':graph})+'</script>';
 }
