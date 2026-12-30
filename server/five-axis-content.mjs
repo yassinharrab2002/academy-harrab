@@ -154,6 +154,6 @@ export function academyLlms(paths){
  const visible=new Set(paths);
  const intro=visible.has('/courses')?copy.positioning.en:'Harrab Cloud Academy provides public information and available Python practice. Current course availability is controlled by the owner.';
  const links=[];
- for(const path of Object.keys(copy.pages)){if(!visible.has(path))continue;for(const l of ['ar','en']){const p=copy.pages[path][l];links.push('- ['+p.h1+']('+origin+path+'?lang='+l+'): '+p.desc);}}
+ for(const path of Object.keys(copy.pages)){if(!visible.has(path))continue;for(const l of ['ar','en']){const p=copy.pages[path][l];const available=visible.has('/courses')||path==='/practice';const title=available?p.h1:(l==='ar'?'معلومات الأكاديمية':'Academy information');const description=available?p.desc:(l==='ar'?'إتاحة المنهج تخضع لقرار الإدارة.':'Catalogue availability is controlled by the owner.');links.push('- ['+title+']('+origin+path+'?lang='+l+'): '+description);}}
  return ['# Harrab Cloud Academy','','> '+intro,'','## Public pages',...links,'','## Related resources','- [Cloud](https://harrab-cloud.space/?lang=en)','- [Developers](https://developers.harrab-cloud.space/docs?lang=en)','','Only currently public pages are listed. Account access and learning plans are controlled by Academy; no accreditation or guaranteed outcomes are claimed.'].join('\n')+'\n';
 }
