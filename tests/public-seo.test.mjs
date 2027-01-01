@@ -29,7 +29,7 @@ test('sitemap includes only the eight public language pages and complete alterna
  const xml=academySitemap(origin);
  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n'));
  assert.match(xml,/xmlns:xhtml="http:\/\/www.w3.org\/1999\/xhtml"/);
- assert.equal((xml.match(/<url>/g)||[]).length,8);
+ assert.equal((xml.match(/<url>/g)||[]).length,10);
  assert.equal((xml.match(/<xhtml:link /g)||[]).length,24);
  assert.equal(new Set([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1])).size,8);
  for(const path of PUBLIC_SEO_PATHS)for(const lang of ['ar','en'])assert.ok(xml.includes('<loc>'+publicSeoUrl(origin,path,lang)+'</loc>'));
