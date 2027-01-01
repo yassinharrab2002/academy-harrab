@@ -147,6 +147,6 @@ try{
  assert.equal((await pool.query("SELECT expires_at FROM v2_student_assignments WHERE uid='student'")).rows[0].expires_at,clock+60*86400);
  assert.equal((await contentScheduleView(db,owner)).state,'applied');
  console.log('ACADEMY_SCHEDULED_CONTENT_REAL_POSTGRES_OWNER_PROOF_NO_ENTITLEMENT_MUTATION_OK');
- const schema=await pool.query('SELECT count(*) n FROM schema_history');assert.equal(schema.rows[0].n,11);
+ const schema=await pool.query('SELECT count(*) n FROM schema_history');assert.equal(schema.rows[0].n,12);
  console.log('ACADEMY_V2_REAL_POSTGRES_16_ACTIVATION_SUBSCRIPTION_RENEWAL_ROTATION_OK');
 }finally{await pool.end();await rm(dir,{recursive:true,force:true})}
