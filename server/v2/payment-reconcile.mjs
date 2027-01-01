@@ -21,7 +21,7 @@ export async function reconcileAcademyPayments(db,{makeBroker=()=>createAcademyB
   try{
    if((await db.prepare('SELECT enabled FROM v2_payment_policy WHERE singleton').first())?.enabled!==true){disabled=true;delay=60;continue;}
    const result=await academyCheckoutAction(db,row.uid,{action:row.fulfilled?'refund-status':'status',orderId:row.order_id},{broker});
-   checked++;delay=result.state==='fulfilled'||row.fulfilled?3600:result.state==='review'||result.state==='receipt_verified'?300:120;
+   checked++;delay=result.state==='fulfilled'&&result.brokerAcknowledged===false?120:result.state==='fulfilled'||row.fulfilled?3600:result.state==='review'||result.state==='receipt_verified'?300:120;
   }catch{failed++;attempts=Math.min(16,Number(row.attempts||0)+1);delay=Math.min(3600,60*2**attempts);}
   finally{
    await db.prepare("UPDATE v2_payment_reconcile_queue SET attempts=?,next_check_at=clock_timestamp()+(?::integer*interval '1 second'),lease_token=NULL,lease_until=NULL WHERE order_id=? AND lease_token=?").bind(attempts,delay,row.order_id,lease).run();
