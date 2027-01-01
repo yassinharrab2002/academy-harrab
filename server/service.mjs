@@ -24,7 +24,7 @@ import {brandMotionCSS,brandMotionScript} from './brand-motion.mjs';
 import {renderSupport,supportScript} from './v2/support-ui.mjs'
 import {activationReview,contentScheduleView,contentSchedulePreview,scheduleContentRelease,cancelContentSchedule,executeDueContentSchedule} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
-import {studentPayments,ownerPaymentSettings,academyCheckoutAction} from './v2/payment-checkout.mjs'
+import {studentPayments,ownerPaymentSettings,academyCheckoutAction,publicPaymentPricing} from './v2/payment-checkout.mjs'
 import {renderStudentPayments,renderOwnerPaymentSettings,renderAcademyInvoice,academyPaymentScript} from './v2/payment-ui.mjs'
 import {renderActivation,renderSubscription,renderOwnerSubscriptions,renderStudentControls,releaseControlScript} from './v2/release-control-ui.mjs'
 import {ownNotes,saveStudyGoal,referenceAccess,scopedReferenceMark,studyToolsAccess,certificateState,issueActiveCertificate} from './v2/study-tools.mjs'
@@ -331,7 +331,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   if(publicRuntime.enabled){
    try{
     locale=localeOf(req,publicRuntime.engine.settings.default_locale);
-    const model=publicReleaseModel(publicRuntime,locale),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+    const model=publicReleaseModel(publicRuntime,locale,await publicPaymentPricing(db)),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
     publicIndexable=publicIndexPaths(publicRuntime).includes(url.pathname);
     const meta=academyMetadata(url.origin,url.pathname,locale,{indexable:publicIndexable&&!identity,visible:model.visible,defaultLocale:publicRuntime.engine.settings.default_locale});
     return send(head+meta+'</head><body>'+nav(!!identity)+renderPublicRelease(model,path,!!identity,locale)+ecosystemFooter(locale)+'</body></html>');
