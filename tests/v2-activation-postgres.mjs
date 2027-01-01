@@ -16,6 +16,7 @@ import {saveEnrollmentReview} from '../server/v2/enrollment-review.mjs';
 import {reviewRelease} from '../server/v2/release-candidate.mjs';
 import {saveCurriculumDraft} from '../server/v2/curriculum-draft.mjs';
 import {activationReview,scheduleContentRelease,executeDueContentSchedule,contentScheduleView} from '../server/v2/activation.mjs';
+import {prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
 const url=new URL(process.env.TEST_DATABASE_URL||'');
 if(!/^\/academy_test_[a-z0-9_]+$/.test(url.pathname))throw Error('Use a disposable isolated academy_test_ database');
 const pool=await openDatabase(url.href,process.env.TEST_BOOTSTRAP_URL),db=adapter(pool),dir=await mkdtemp(join(tmpdir(),'academy-v2-release-'));
@@ -147,6 +148,29 @@ try{
  assert.equal((await pool.query("SELECT expires_at FROM v2_student_assignments WHERE uid='student'")).rows[0].expires_at,clock+60*86400);
  assert.equal((await contentScheduleView(db,owner)).state,'applied');
  console.log('ACADEMY_SCHEDULED_CONTENT_REAL_POSTGRES_OWNER_PROOF_NO_ENTITLEMENT_MUTATION_OK');
+ // Isolated disposable DB only: a synthetic broker receipt, never provider traffic.
+ await pool.query("UPDATE v2_payment_policy SET enabled=true,automatic_fulfillment=true,environment='live',tax_rate_basis_points=2000,tax_inclusive=false WHERE singleton");
+ await call('api/v2/subscription','other',{planId,revision:0,action:'request'});
+ const quote=await prepareAcademyPaymentOrder(db,'other',{requestRevision:1,method:'bank_transfer'});
+ assert.equal(quote.planAmountMinor,2500);assert.equal(quote.taxMinor,500);assert.equal(quote.amountMinor,3000);
+ await call('api/v2/subscription','other',{planId:null,revision:1,action:'cancel'},409);
+ const verified={product:ACADEMY_PAYMENT_PRODUCT,orderId:quote.id,uid:'other',quoteDigest:quote.quoteDigest,method:'bank_transfer',environment:'live',amountMinor:3000,currency:'MAD',brokerReceiptId:'synthetic-receipt-1',providerTransactionId:'synthetic-transfer-1'};
+ const wrong=academyPaymentSettlementAdapter(db,async()=>({...verified,uid:'student'}));
+ await assert.rejects(wrong(null),/PAYMENT_RECEIPT_MISMATCH/);
+ const before=Math.floor(Date.now()/1000);
+ const settle=academyPaymentSettlementAdapter(db,async()=>verified);
+ const results=await Promise.all([settle(null),settle(null)]);
+ assert.ok(results.every(x=>x.fulfilled===true));assert.equal(results[0].expires,results[1].expires);
+ assert.ok(results[0].expires>=before+30*86400);
+ assert.equal((await pool.query('SELECT count(*) n FROM v2_payment_receipts')).rows[0].n,1);
+ assert.equal((await pool.query('SELECT count(*) n FROM v2_payment_fulfillments')).rows[0].n,1);
+ const assignment=(await pool.query("SELECT expires_at,actor,payment_order_id FROM v2_student_assignments WHERE uid='other'")).rows[0];
+ assert.equal(assignment.actor,null);assert.equal(assignment.payment_order_id,quote.id);assert.equal(assignment.expires_at,results[0].expires);
+ assert.equal((await pool.query("SELECT expires_at FROM v2_student_assignments WHERE uid='student'")).rows[0].expires_at,clock+60*86400);
+ await assert.rejects(pool.query('UPDATE v2_payment_orders SET amount_minor=1 WHERE id=$1',[quote.id]),/immutable/);
+ await assert.rejects(pool.query('UPDATE v2_payment_receipts SET amount_minor=1 WHERE order_id=$1',[quote.id]),/immutable/);
+ await assert.rejects(pool.query('UPDATE v2_payment_fulfillments SET resulting_expiry=1 WHERE order_id=$1',[quote.id]),/immutable/);
+ console.log('ACADEMY_PAYMENT_SYNTHETIC_POSTGRES_CONCURRENT_REPLAY_OK');
  const schema=await pool.query('SELECT count(*) n FROM schema_history');assert.equal(schema.rows[0].n,12);
  console.log('ACADEMY_V2_REAL_POSTGRES_16_ACTIVATION_SUBSCRIPTION_RENEWAL_ROTATION_OK');
 }finally{await pool.end();await rm(dir,{recursive:true,force:true})}
