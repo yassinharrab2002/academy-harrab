@@ -3,6 +3,8 @@ CREATE TABLE v2_payment_policy (
  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
  enabled boolean NOT NULL DEFAULT false,
  automatic_fulfillment boolean NOT NULL DEFAULT false,
+ tax_rate_basis_points integer NOT NULL DEFAULT 0 CHECK(tax_rate_basis_points BETWEEN 0 AND 10000),
+ tax_inclusive boolean NOT NULL DEFAULT true,
  environment text NOT NULL DEFAULT 'sandbox' CHECK(environment IN ('sandbox','live')),
  CHECK(NOT automatic_fulfillment OR (enabled AND environment='live'))
 );
@@ -15,7 +17,12 @@ CREATE TABLE v2_payment_orders (
  release_id text NOT NULL REFERENCES v2_release_candidates(id) ON DELETE RESTRICT,
  plan_id text NOT NULL REFERENCES v2_plan_drafts(id) ON DELETE RESTRICT,
  plan_revision bigint NOT NULL CHECK(plan_revision>=1),
- amount_minor bigint NOT NULL CHECK(amount_minor BETWEEN 1 AND 1000000000),
+ plan_amount_minor bigint NOT NULL CHECK(plan_amount_minor BETWEEN 1 AND 1000000000),
+ base_minor bigint NOT NULL CHECK(base_minor BETWEEN 1 AND 1000000000),
+ tax_minor bigint NOT NULL CHECK(tax_minor BETWEEN 0 AND 1000000000),
+ amount_minor bigint NOT NULL CHECK(amount_minor BETWEEN 1 AND 2000000000),
+ tax_inclusive boolean NOT NULL,
+ tax_rate_basis_points integer NOT NULL CHECK(tax_rate_basis_points BETWEEN 0 AND 10000),
  currency text NOT NULL CHECK(currency IN ('MAD','USD','EUR','SAR')),
  duration_days integer NOT NULL CHECK(duration_days BETWEEN 1 AND 3650),
  method text NOT NULL CHECK(method IN ('paypal','bank_transfer')),
@@ -24,7 +31,9 @@ CREATE TABLE v2_payment_orders (
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(uid,request_revision),
  UNIQUE(id,uid),
- CHECK(method<>'paypal' OR currency IN ('USD','EUR'))
+ CHECK(method<>'paypal' OR currency IN ('USD','EUR')),
+ CHECK(base_minor+tax_minor=amount_minor),
+ CHECK(CASE WHEN tax_inclusive THEN plan_amount_minor=amount_minor ELSE plan_amount_minor=base_minor END)
 );
 CREATE TABLE v2_payment_receipts (
  order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
@@ -33,7 +42,7 @@ CREATE TABLE v2_payment_receipts (
  provider_transaction_id text NOT NULL CHECK(length(provider_transaction_id) BETWEEN 1 AND 128),
  method text NOT NULL CHECK(method IN ('paypal','bank_transfer')),
  environment text NOT NULL CHECK(environment IN ('sandbox','live')),
- amount_minor bigint NOT NULL CHECK(amount_minor BETWEEN 1 AND 1000000000),
+ amount_minor bigint NOT NULL CHECK(amount_minor BETWEEN 1 AND 2000000000),
  currency text NOT NULL CHECK(currency IN ('MAD','USD','EUR','SAR')),
  quote_digest text NOT NULL CHECK(quote_digest ~ '^[a-f0-9]{64}$'),
  received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
