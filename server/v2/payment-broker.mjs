@@ -3,7 +3,7 @@ import {DraftPolicyError} from './draft-policy.mjs';
 const fail=(code,status=502)=>{throw new DraftPolicyError(code,status)};
 const PATH='/api/internal/academy-commerce';
 const HEADERS={timestamp:'X-Harrab-Commerce-Timestamp',nonce:'X-Harrab-Commerce-Nonce',signature:'X-Harrab-Commerce-Signature'};
-const actions=new Set(['options','start','status','confirm','cancel','proof','invoice','refund-status']);
+const actions=new Set(['options','start','status','confirm','cancel','proof','invoice','refund-status','ack']);
 const limit=2*1024*1024;
 const HEX=/^[a-f0-9]{64}$/;
 const NONCE=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -39,7 +39,7 @@ export function checkedPayPalApprovalUrl(value,environment){
  }catch(e){if(e instanceof DraftPolicyError)throw e;fail('BROKER_APPROVAL_URL_INVALID');}
 }
 export function normalizeAcademyProof(p){
- if(!exact(p,['fileName','mime','base64','senderName','senderBank','transferDate'])||!str(p.fileName,128)||!p.fileName||/[\\/]/.test(p.fileName)||!['image/jpeg','image/png','application/pdf'].includes(p.mime)||typeof p.base64!=='string'||p.base64.length>1400000||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(p.base64)||!str(p.senderName,120)||!p.senderName.trim()||!str(p.senderBank,120)||!p.senderBank.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(p.transferDate)||!Number.isFinite(Date.parse(p.transferDate))||new Date(p.transferDate).toISOString().slice(0,10)!==p.transferDate)fail('PAYMENT_PROOF_INVALID',400);
+ if(!exact(p,['fileName','mime','base64','senderName','senderBank','transferDate'])||!str(p.fileName,128)||!p.fileName||/[\\/]/.test(p.fileName)||!['image/jpeg','image/png','application/pdf'].includes(p.mime)||typeof p.base64!=='string'||p.base64.length>1400000||!/^[A-Za-z0-9+/]+={0,2}$/.test(p.base64)||!str(p.senderName,120)||!p.senderName.trim()||!str(p.senderBank,120)||!p.senderBank.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(p.transferDate)||!Number.isFinite(Date.parse(p.transferDate))||new Date(p.transferDate).toISOString().slice(0,10)!==p.transferDate)fail('PAYMENT_PROOF_INVALID',400);
  const bytes=Buffer.from(p.base64,'base64');
  if(bytes.length<5||bytes.length>1024*1024||bytes.toString('base64')!==p.base64)fail('PAYMENT_PROOF_INVALID',400);
  const magic=p.mime==='image/jpeg'?bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff:p.mime==='image/png'?bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')):bytes.subarray(0,5).toString()==='%PDF-';
