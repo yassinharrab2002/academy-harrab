@@ -99,7 +99,7 @@ CREATE TABLE v2_payment_fulfillments (
 CREATE TABLE v2_payment_refunds (
  order_id text NOT NULL REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
  completed_minor bigint NOT NULL CHECK(completed_minor BETWEEN 1 AND 2000000000),
- full boolean NOT NULL,
+ "full" boolean NOT NULL,
  reference text CHECK(length(reference) BETWEEN 1 AND 128),
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(order_id,completed_minor)

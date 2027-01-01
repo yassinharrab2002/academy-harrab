@@ -101,7 +101,7 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
  }
  if(['paid','fulfilled'].includes(result.state)&&!refund?.full){
   const local=await db.prepare('SELECT resulting_expiry FROM v2_payment_fulfillments WHERE order_id=?').bind(q.id).first();
-  if(local&&!await db.prepare('SELECT order_id FROM v2_payment_refunds WHERE order_id=? AND full=true').bind(q.id).first()){
+  if(local&&!await db.prepare('SELECT order_id FROM v2_payment_refunds WHERE order_id=? AND "full"=true').bind(q.id).first()){
    grant={fulfilled:true,receiptAccepted:true,expires:Number(local.resulting_expiry)};
    try{const ack=await broker({action:'ack',quote:q,orderId:result.orderId});brokerAcknowledged=ack.state==='fulfilled';}catch{/* keep local entitlement; next status retries acknowledgement */}
   }

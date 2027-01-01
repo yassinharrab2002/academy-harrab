@@ -45,7 +45,7 @@ function fixture({currency='USD',environment='live',enabled=true,automatic=true,
     if(sql.startsWith('SELECT uid,request_revision,resulting_expiry'))return state.fulfillments[a[0]];
     if(sql.startsWith('SELECT uid,resulting_expiry,prior_assignment'))return state.fulfillments[a[0]];
     if(sql.startsWith('SELECT order_id FROM v2_payment_refunds'))return state.refunds[a[0]]?.find(x=>x.full);
-    if(sql.startsWith('SELECT completed_minor,full,reference FROM v2_payment_refunds'))return state.refunds[a[0]]?.at(-1);
+    if(sql.startsWith('SELECT completed_minor,"full",reference FROM v2_payment_refunds'))return state.refunds[a[0]]?.at(-1);
     if(sql.startsWith('SELECT outcome FROM v2_payment_refund_resolutions'))return state.refundResolutions[a[0]];
     if(sql.startsWith('SELECT * FROM v2_payment_receipts'))return state.receipts[a[0]];
     if(sql.startsWith('INSERT INTO v2_payment_broker_links')){state.links[a[0]]={broker_order_id:a[1]};return {order_id:a[0]};}
