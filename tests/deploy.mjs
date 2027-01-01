@@ -34,17 +34,22 @@ try{
  await start()
  assert.equal((await get('api/me')).status,401)
  assert.equal((await get('api/catalog')).status,401)
+ for(const lang of ['en','ar']){const pricing=await get('pricing?lang='+lang);assert.equal(pricing.status,200);assert.match(await pricing.text(),/pricing\?lang=/);}
+ assert.equal((await get('api/v2/payments')).status,401);
+ assert.equal((await get('admin/v2/payments')).status,302);
  assert.equal((await get('login','',new URLSearchParams({email:options.ADMIN_EMAIL,password:secret}),'https://other.invalid')).status,403)
  const deniedLogin=await get('login','',new URLSearchParams({email:'fake-observation@example.invalid',password:secret}));assert.equal(deniedLogin.status,401);
  const cookie=await login(options.ADMIN_EMAIL)
  const r=await get('api/admin/database',cookie)
  assert.equal(r.status,200)
  assert.equal((await r.json()).migrations,12)
+ const adminPayments=await get('admin/v2/payments?lang=en',cookie);assert.equal(adminPayments.status,200);assert.match(await adminPayments.text(),/Not configured/);assert.doesNotMatch(await (await get('account/payment-invoice?orderId=academy-00000000-0000-0000-0000-000000000001')).text(),/Paid</);
  const security=await get('admin/product/security?lang=en',cookie);assert.equal(security.status,200);const securityHtml=await security.text();assert.match(securityHtml,/<td>Invalid details<\/td><td>1<\/td>/);assert.match(securityHtml,/<td>Successful sign-ins<\/td><td>1<\/td>/);assert.doesNotMatch(securityHtml,/fake-observation@example.invalid/);
  const health=await get('admin/product/health?lang=en',cookie);assert.equal(health.status,200);assert.match(await health.text(),/Database footprint/);
 
  const student=await login('learner@example.org','register')
  assert.equal((await get('api/admin',student)).status,403)
+ assert.equal((await get('api/admin/v2/payments',student)).status,403);
  assert.equal((await get('api/me',student)).status,200)
  const upload=(c,site=origin)=>fetch('http://127.0.0.1:'+port+'/api/admin/product/media-upload?filename=fixture.txt',{method:'POST',headers:{cookie:c,origin:site,'content-type':'application/octet-stream'},body:Buffer.from('owner-only synthetic file')});
  assert.equal((await upload('')).status,401);assert.equal((await upload(student)).status,403);assert.equal((await upload(cookie,'https://other.invalid')).status,403);
