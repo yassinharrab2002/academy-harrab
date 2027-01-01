@@ -62,7 +62,7 @@ export async function requestSubscription(db,id,input,now){
 export async function ownerSubscriptions(db,owner){
  return db.withTransaction(async tx=>{
   const r=await lockRuntime(tx);await lockOwner(tx,owner);
-  const {results}=await tx.prepare("SELECT q.uid,q.plan_id,q.revision,q.state,u.email,u.blocked FROM v2_subscription_requests q JOIN users u ON u.id=q.uid WHERE q.release_id=? AND q.state='pending' ORDER BY q.updated_at,q.uid LIMIT 100").bind(r.engine.id).all();
+  const {results}=await tx.prepare("SELECT q.uid,q.plan_id,q.revision,q.state,u.email,u.blocked,EXISTS(SELECT 1 FROM v2_payment_orders o WHERE o.uid=q.uid AND o.request_revision=q.revision) AS payment_linked FROM v2_subscription_requests q JOIN users u ON u.id=q.uid WHERE q.release_id=? AND q.state='pending' ORDER BY q.updated_at,q.uid LIMIT 100").bind(r.engine.id).all();
   return results.map(x=>({...x,plan:planView(r.engine.nativePlans.get(x.plan_id))}))
  });
 }
