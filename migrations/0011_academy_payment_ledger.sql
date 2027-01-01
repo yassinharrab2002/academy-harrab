@@ -50,13 +50,15 @@ CREATE TABLE v2_payment_orders (
 CREATE TABLE v2_payment_broker_links (
  order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
  broker_order_id uuid NOT NULL UNIQUE,
- linked_at timestamptz NOT NULL DEFAULT clock_timestamp()
+ linked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(order_id,broker_order_id)
 );
 CREATE TABLE v2_payment_closures (
  order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
- broker_order_id uuid NOT NULL REFERENCES v2_payment_broker_links(broker_order_id) ON DELETE RESTRICT,
+ broker_order_id uuid NOT NULL,
  state text NOT NULL CHECK(state='cancelled'),
- closed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+ closed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ FOREIGN KEY(order_id,broker_order_id) REFERENCES v2_payment_broker_links(order_id,broker_order_id) ON DELETE RESTRICT
 );
 CREATE TABLE v2_payment_receipts (
  order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
