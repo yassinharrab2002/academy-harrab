@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {academyQuoteDigest,matchAcademyReceipt,prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,fulfillAcceptedAcademyPayment,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
+import {snapshotDigest} from '../server/v2/release-candidate.mjs';
+import {defaultDraft} from '../server/v2/entitlements.mjs';
+const release='release-00000000-0000-0000-0000-000000000001',plan='v2-00000000-0000-0000-0000-000000000001';
+const now=()=>Math.floor(Date.now()/1000);
+const uid='student-a',other='student-b';
+function fixture({currency='USD',environment='live',enabled=true,automatic=true}={}){
+ const p={id:plan,price_minor:1234,currency,duration_days:30,revision:1,archived:false};
+ const snapshot={schema:2,settings:{availability:'available',registration:'open',catalog:'visible',default_locale:'en',revision:1},nodes:[{id:'node-00000000-0000-0000-0000-000000000001',kind:'course',parent_id:null,archived:false,revision:1}],legacyPlans:[],plans:[p],importLinks:[],legacyFingerprints:[],policies:[{policy:{...defaultDraft(),revision:1},link:{legacy:null,native:null}},{policy:{...defaultDraft(plan),revision:1},link:{legacy:null,native:plan}}]};
+ const candidate={id:release,digest:snapshotDigest(snapshot),snapshot};
+ const user=id=>({id,plan:'',expires:0,blocked:0,request:''});
+ const req=id=>({uid:id,release_id:release,plan_id:plan,revision:1,state:'pending'});
+ let state={users:{[uid]:user(uid),[other]:user(other)},requests:{[uid]:req(uid),[other]:req(other)},orders:{},receipts:{},fulfillments:{},assignments:{},policy:{enabled,automatic_fulfillment:automatic,environment}};
+ const db={
+  get state(){return state},
+  async withTransaction(fn){const prior=structuredClone(state);try{return await fn(db)}catch(e){state=prior;throw e}},
+  prepare(sql){
+   let a=[];
+   function query(){
+    if(sql.startsWith('SELECT enabled,revision FROM v2_access_config'))return {enabled:true,revision:1};
+    if(sql.startsWith('SELECT release_id,config_revision'))return {release_id:release,config_revision:1};
+    if(sql.startsWith('SELECT id,digest FROM v2_release_candidates'))return {id:release,digest:candidate.digest};
+    if(sql.startsWith('SELECT id,digest,snapshot FROM v2_release_candidates'))return candidate;
+    if(sql.startsWith('SELECT enabled,automatic_fulfillment'))return state.policy;
+    if(sql.startsWith('SELECT id,plan,expires,blocked,request FROM users'))return state.users[a[0]];
+    if(sql.startsWith("SELECT data FROM records WHERE kind='owner'"))return {data:'{"uid":"owner"}'};
+    if(sql.startsWith('SELECT uid,release_id,plan_id,revision,state FROM v2_subscription_requests'))return state.requests[a[0]];
+    if(sql.startsWith('SELECT uid,release_id,profile_key,mode,expires_at FROM v2_student_assignments'))return state.assignments[a[0]];
+    if(sql.startsWith('SELECT feature_key,denied'))return [];
+    if(sql.startsWith('SELECT * FROM v2_payment_orders WHERE uid='))return Object.values(state.orders).find(x=>x.uid===a[0]&&x.request_revision===a[1]);
+    if(sql.startsWith('SELECT * FROM v2_payment_orders WHERE id='))return state.orders[a[0]];
+    if(sql.startsWith('SELECT uid FROM v2_payment_orders'))return state.orders[a[0]]&&{uid:state.orders[a[0]].uid};
+    if(sql.startsWith('SELECT uid,request_revision,resulting_expiry'))return state.fulfillments[a[0]];
+    if(sql.startsWith('SELECT * FROM v2_payment_receipts'))return state.receipts[a[0]];
+    if(sql.startsWith('INSERT INTO v2_payment_orders')){
+     const keys='id product uid request_revision release_id plan_id plan_revision amount_minor currency duration_days method environment quote_digest'.split(' ');
+     state.orders[a[0]]=Object.fromEntries(keys.map((k,i)=>[k,a[i]]));return {id:a[0]};
+    }
+    if(sql.startsWith('INSERT INTO v2_payment_receipts')){
+     const keys='order_id product broker_receipt_id provider_transaction_id method environment amount_minor currency quote_digest'.split(' ');
+     if(Object.values(state.receipts).some(x=>x.broker_receipt_id===a[2]||(x.provider_transaction_id===a[3]&&x.method===a[4]&&x.environment===a[5])))return undefined;
+     state.receipts[a[0]]=Object.fromEntries(keys.map((k,i)=>[k,a[i]]));return {order_id:a[0]};
+    }
+    if(sql.startsWith('INSERT INTO v2_payment_fulfillments')){
+     if(state.fulfillments[a[0]])throw Error('duplicate fulfillment');
+     state.fulfillments[a[0]]={uid:a[1],request_revision:a[2],resulting_expiry:a[3]};return {order_id:a[0]};
+    }
+    if(sql.startsWith('INSERT INTO v2_student_assignments')){
+     state.assignments[a[0]]={uid:a[0],release_id:a[1],profile_key:a[2],mode:'native',expires_at:a[3],actor:null,payment_order_id:a[4]};return {};
+    }
+    if(sql.startsWith("UPDATE v2_subscription_requests SET state='approved'")){
+     const r=state.requests[a[1]];if(!r||r.revision!==a[2]||r.state!=='pending')return undefined;
+     Object.assign(r,{state:'approved',revision:r.revision+1,actor:null,payment_order_id:a[0]});return {uid:a[1]};
+    }
+    throw Error('unexpected SQL '+sql);
+   }
+   return {bind(...v){a=v;return this},async first(){return query()},async all(){return {results:query()}},async run(){return query()}};
+  }
+ };
+ return db;
+}
+const prepare=(db,u=uid,method='paypal')=>prepareAcademyPaymentOrder(db,u,{requestRevision:1,method},now());
+const receiptFor=(q,overrides={})=>({product:ACADEMY_PAYMENT_PRODUCT,orderId:q.id,uid:q.uid,quoteDigest:q.quoteDigest,method:q.method,environment:q.environment,amountMinor:q.amountMinor,currency:q.currency,brokerReceiptId:'receipt-1',providerTransactionId:'capture-1',...overrides});
+function adapter(db,verified){
+ // Synthetic trusted verifier only, no network or provider traffic.
+ return academyPaymentSettlementAdapter(db,async evidence=>evidence==='authenticated-broker-fixture'?verified:null);
+}
+test('disabled policy blocks quote and free/manual user state stays untouched',async()=>{
+ const db=fixture({enabled:false,automatic:false});await assert.rejects(prepare(db),/PAYMENT_DISABLED/);assert.deepEqual(db.state.orders,{});assert.deepEqual(db.state.assignments,{});
+});
+test('quote is server-derived from the student request, product-bound and idempotent',async()=>{
+ const db=fixture(),q=await prepare(db);assert.equal(q.uid,uid);assert.equal(q.amountMinor,1234);assert.equal(q.durationDays,30);assert.equal(q.product,ACADEMY_PAYMENT_PRODUCT);assert.deepEqual(await prepare(db),q);assert.equal(Object.keys(db.state.orders).length,1);
+ await assert.rejects(prepareAcademyPaymentOrder(db,uid,{requestRevision:1,method:'paypal',amountMinor:1},now()),/PAYMENT_ORDER_INVALID/);
+ await assert.rejects(prepare(db,uid,'bank_transfer'),/PAYMENT_QUOTE_ALREADY_EXISTS/);
+ const {quoteDigest,...plain}=q;assert.equal(academyQuoteDigest(plain),quoteDigest);
+});
+test('unsupported PayPal currencies cannot quote; bank transfer retains exact currency',async()=>{
+ const db=fixture({currency:'MAD'});await assert.rejects(prepare(db),/PAYMENT_PLAN_UNAVAILABLE/);assert.equal((await prepare(db,uid,'bank_transfer')).currency,'MAD');
+});
+test('unverified, different student, amount, environment and product receipts never grant',async()=>{
+ const db=fixture(),q=await prepare(db),{quoteDigest,...plain}=q;
+ await assert.rejects(adapter(db,receiptFor(q))('untrusted-client-input'),/PAYMENT_RECEIPT_INVALID/);
+ for(const x of [{uid:other},{amountMinor:1},{currency:'EUR'},{environment:'sandbox'},{product:'cloud-storage'},{quoteDigest:'0'.repeat(64)}]){
+  const r=receiptFor(q,x);assert.throws(()=>matchAcademyReceipt(plain,r),/PAYMENT_RECEIPT_(INVALID|MISMATCH)/);
+  await assert.rejects(adapter(db,r)('authenticated-broker-fixture'),/PAYMENT_RECEIPT_(INVALID|MISMATCH)/);
+ }
+ assert.deepEqual(db.state.receipts,{});assert.deepEqual(db.state.assignments,{});
+});
+test('verified live receipt extends only the quoted student exactly once, with broker provenance',async()=>{
+ const db=fixture(),q=await prepare(db),r=receiptFor(q),settle=adapter(db,r),start=now();
+ const result=await settle('authenticated-broker-fixture');
+ assert.equal(result.fulfilled,true);assert.equal(result.replayed,false);assert.ok(result.expires>=start+30*86400);assert.ok(result.expires<=now()+30*86400);
+ assert.equal(db.state.requests[uid].state,'approved');assert.equal(db.state.requests[uid].actor,null);assert.equal(db.state.assignments[uid].actor,null);assert.equal(db.state.assignments[uid].payment_order_id,q.id);assert.equal(db.state.assignments[other],undefined);
+ const replay=await settle('authenticated-broker-fixture');assert.equal(replay.replayed,true);assert.equal(replay.expires,result.expires);assert.equal(Object.keys(db.state.fulfillments).length,1);
+ assert.equal((await fulfillAcceptedAcademyPayment(db,q.id)).expires,result.expires);
+ const q2=await prepare(db,other);await assert.rejects(adapter(db,receiptFor(q2))('authenticated-broker-fixture'),/PAYMENT_RECEIPT_REUSED/);assert.equal(db.state.assignments[other],undefined);
+});
+test('sandbox, blocked or stale requests preserve accepted receipts but never grant',async()=>{
+ for(const circumstance of ['sandbox','blocked','stale','policy']){
+  const db=fixture({environment:circumstance==='sandbox'?'sandbox':'live',automatic:circumstance!=='sandbox'}),q=await prepare(db);
+  if(circumstance==='blocked')db.state.users[uid].blocked=1;
+  if(circumstance==='stale')db.state.requests[uid].revision=2;
+  if(circumstance==='policy')db.state.policy.automatic_fulfillment=false;
+  const result=await adapter(db,receiptFor(q))('authenticated-broker-fixture');assert.equal(result.receiptAccepted,true);assert.equal(result.fulfilled,false);assert.equal(result.reviewRequired,true);assert.ok(db.state.receipts[q.id]);assert.deepEqual(db.state.assignments,{});
+ }
+});
