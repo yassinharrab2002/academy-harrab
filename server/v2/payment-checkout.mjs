@@ -42,6 +42,7 @@ async function bindBroker(db,uid,q,brokerId){
   if(previous){if(previous.broker_order_id!==brokerId)fail('PAYMENT_BROKER_ORDER_MISMATCH');return;}
   const row=await tx.prepare('INSERT INTO v2_payment_broker_links(order_id,broker_order_id) VALUES(?,?) ON CONFLICT DO NOTHING RETURNING order_id').bind(q.id,brokerId).first();
   if(row?.order_id!==q.id)fail('PAYMENT_BROKER_ORDER_CONFLICT');
+  await tx.prepare('INSERT INTO v2_payment_reconcile_queue(order_id) VALUES(?) ON CONFLICT DO NOTHING').bind(q.id).run();
  });
 }
 async function closeAcademyOrder(db,uid,q,bid){
