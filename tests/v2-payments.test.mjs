@@ -188,3 +188,12 @@ test('signed no-central-order cancellation releases only the matching local requ
 test('scheduled reconciliation is dormant when disabled and makes no broker request',async()=>{
  const db=fixture({enabled:false});let called=0;assert.deepEqual(await reconcileAcademyPayments(db,{configured:()=>true,makeBroker:()=>{called++;throw Error('unexpected')}}),{checked:0,disabled:true});assert.equal(called,0);
 });
+
+test('unlinked options do not invent a central order or enqueue a settlement',async()=>{
+ const db=fixture(),bid='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const broker=async e=>({orderId:e.orderId??null,quoteDigest:e.quote.quoteDigest,state:'quoted',methods:{paypal:true,bankTransfer:false,bankAccounts:[]}});
+ const result=await academyCheckoutAction(db,uid,{action:'options',requestRevision:1,method:'paypal'},{broker});
+ assert.equal(result.state,'quoted');assert.equal(db.state.links[result.orderId],undefined);assert.equal(db.state.queue[result.orderId],undefined);
+ await assert.rejects(academyCheckoutAction(db,uid,{action:'status',orderId:result.orderId},{broker:async e=>({orderId:null,quoteDigest:e.quote.quoteDigest,state:'paid'})}),/PAYMENT_BROKER_ORDER_MISMATCH/);
+ const status=await academyCheckoutAction(db,uid,{action:'status',orderId:result.orderId},{broker});assert.equal(status.state,'quoted');
+});

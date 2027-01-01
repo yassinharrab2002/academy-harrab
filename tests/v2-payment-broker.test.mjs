@@ -54,3 +54,15 @@ test('signed cancellation may omit central UUID only before any central order ex
  await assert.rejects(call({action:'cancel',quote,orderId:bid}),/BROKER_RESPONSE_INVALID/);
  await assert.rejects(call({action:'status',quote}),/BROKER_RESPONSE_INVALID/);
 });
+
+test('central options and pending status may have no order; authenticated null optional fields are absent',async()=>{
+ const call=client(async()=>reply({orderId:null,state:'quoted',methods:{paypal:true,bankTransfer:false,bankAccounts:[]}}));
+ assert.equal((await call({action:'options',quote})).orderId,null);
+ assert.equal((await call({action:'status',quote})).state,'quoted');
+ await assert.rejects(call({action:'status',quote,orderId:bid}),/BROKER_RESPONSE_INVALID/);
+ await assert.rejects(client(async()=>reply({orderId:null,state:'paid'}))({action:'status',quote}),/BROKER_RESPONSE_INVALID/);
+ await assert.rejects(client(async()=>reply({orderId:null,state:'quoted',receipt:{}}))({action:'status',quote}),/BROKER_RESPONSE_INVALID/);
+ const bank={...quote,method:'bank_transfer',environment:'live',currency:'MAD'};
+ const started=await client(async()=>reply({state:'transfer_pending',approvalUrl:null,bankDetails:null,transferReference:null}))({action:'start',quote:bank});
+ assert.equal(started.state,'transfer_pending');
+});

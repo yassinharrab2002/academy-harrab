@@ -46,6 +46,12 @@ export function normalizeAcademyProof(p){
  if(!magic)fail('PAYMENT_PROOF_INVALID',400);
  return p;
 }
+// A quote can exist before any central order is created. Null never conveys payment evidence.
+export function brokerUnlinkedOrder(data,action,knownOrderId){
+ return data?.orderId===null&&knownOrderId===undefined&&
+  (action==='cancel'&&data.state==='cancelled'||['options','status','invoice','refund-status'].includes(action)&&data.state==='quoted')&&
+  ['approvalUrl','bankDetails','transferReference','receipt','invoice','refund'].every(k=>data[k]===undefined||data[k]===null);
+}
 export function createAcademyBrokerClient(config=brokerConfig(),{fetcher=globalThis.fetch,clock=()=>Math.floor(Date.now()/1000),nonceFactory=randomUUID}={}){
  if(!config)fail('PAYMENT_BROKER_UNAVAILABLE',503);
  const target=new URL(config.endpoint);
@@ -65,12 +71,12 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher=globalT
   if(!timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(signature,'hex')))fail('BROKER_RESPONSE_AUTH_INVALID');
   let parsed;try{parsed=JSON.parse(result);}catch{fail('BROKER_RESPONSE_INVALID');}
   if(parsed?.success===false&&exact(parsed,['success','error'])&&exact(parsed.error,['code'])&&/^[A-Z0-9_]{1,80}$/.test(parsed.error.code))fail(parsed.error.code,response.status>=400&&response.status<500?409:503);
-  if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!allowed(parsed.data,['orderId','quoteDigest','state','approvalUrl','bankDetails','transferReference','methods','receipt','invoice','refund'])||parsed.data.quoteDigest!==envelope.quote.quoteDigest||!(id(parsed.data.orderId)||(parsed.data.orderId===null&&envelope.action==='cancel'&&envelope.orderId===undefined&&parsed.data.state==='cancelled'))||!states.has(parsed.data.state)||envelope.orderId!==undefined&&parsed.data.orderId!==envelope.orderId)fail('BROKER_RESPONSE_INVALID');
-  if(parsed.data.approvalUrl!==undefined){if(envelope.quote.method!=='paypal')fail('BROKER_APPROVAL_URL_INVALID');parsed.data.approvalUrl=checkedPayPalApprovalUrl(parsed.data.approvalUrl,envelope.quote.environment);}
+  if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!allowed(parsed.data,['orderId','quoteDigest','state','approvalUrl','bankDetails','transferReference','methods','receipt','invoice','refund'])||parsed.data.quoteDigest!==envelope.quote.quoteDigest||!(id(parsed.data.orderId)||brokerUnlinkedOrder(parsed.data,envelope.action,envelope.orderId))||!states.has(parsed.data.state)||envelope.orderId!==undefined&&parsed.data.orderId!==envelope.orderId)fail('BROKER_RESPONSE_INVALID');
+  if(parsed.data.approvalUrl!=null){if(envelope.quote.method!=='paypal')fail('BROKER_APPROVAL_URL_INVALID');parsed.data.approvalUrl=checkedPayPalApprovalUrl(parsed.data.approvalUrl,envelope.quote.environment);}
   const d=parsed.data;
-  if(d.methods!==undefined&&(!exact(d.methods,['paypal','bankTransfer','bankAccounts'])||typeof d.methods.paypal!=='boolean'||typeof d.methods.bankTransfer!=='boolean'||!Array.isArray(d.methods.bankAccounts)||d.methods.bankAccounts.length>32||d.methods.bankAccounts.some(a=>!exact(a,['id','bank_name','currency'])||!id(a.id)||!str(a.bank_name,120)||!/^[A-Z]{3}$/.test(a.currency))))fail('BROKER_RESPONSE_INVALID');
-  if(d.bankDetails!==undefined&&(!exact(d.bankDetails,['bank_name','account_holder_name','iban','swift_bic','account_number','currency','payment_instructions','instructions'])||Object.values(d.bankDetails).some(v=>v!==null&&!str(v,2000))))fail('BROKER_RESPONSE_INVALID');
-  if(d.transferReference!==undefined&&!str(d.transferReference,160))fail('BROKER_RESPONSE_INVALID');
+  if(d.methods!==undefined&&(!exact(d.methods,['paypal','bankTransfer','bankAccounts'])||typeof d.methods.paypal!=='boolean'||typeof d.methods.bankTransfer!=='boolean'||!Array.isArray(d.methods.bankAccounts)||d.methods.bankAccounts.length>50||d.methods.bankAccounts.some(a=>!exact(a,['id','bank_name','currency'])||!id(a.id)||!str(a.bank_name,120)||!/^[A-Z]{3}$/.test(a.currency))))fail('BROKER_RESPONSE_INVALID');
+  if(d.bankDetails!=null&&(!exact(d.bankDetails,['bank_name','account_holder_name','iban','swift_bic','account_number','currency','payment_instructions','instructions'])||Object.values(d.bankDetails).some(v=>v!==null&&!str(v,2000))))fail('BROKER_RESPONSE_INVALID');
+  if(d.transferReference!=null&&!str(d.transferReference,160))fail('BROKER_RESPONSE_INVALID');
   if(d.refund!==undefined){
    const v=d.refund;
    if(!exact(v,Object.hasOwn(v??{},'reference')?['completedMinor','full','reference']:['completedMinor','full'])||typeof v.completedMinor!=='string'||!/^(0|[1-9][0-9]{0,9})$/.test(v.completedMinor)||Number(v.completedMinor)>envelope.quote.amountMinor||typeof v.full!=='boolean'||v.full!==(Number(v.completedMinor)===envelope.quote.amountMinor)||v.reference!==undefined&&!str(v.reference,128))fail('BROKER_REFUND_INVALID');

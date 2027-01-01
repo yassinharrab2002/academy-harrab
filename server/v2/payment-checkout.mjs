@@ -2,7 +2,7 @@ import {DraftPolicyError} from './draft-policy.mjs';
 import {lockOwner} from './activation.mjs';
 import {verifyOwnerStepUp,withOwnerStepUp} from './owner-step-up.mjs';
 import {academyPaymentSettlementAdapter,prepareAcademyPaymentOrder,academyQuoteDigest,acceptVerifiedAcademyRefund} from './payments.mjs';
-import {brokerConfig,createAcademyBrokerClient,normalizeAcademyProof} from './payment-broker.mjs';
+import {brokerConfig,createAcademyBrokerClient,normalizeAcademyProof,brokerUnlinkedOrder} from './payment-broker.mjs';
 const fail=(code,status=409)=>{throw new DraftPolicyError(code,status)};
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const uidOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,90}$/.test(x);
@@ -86,11 +86,13 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
  const p=await policy(db),closed=await db.prepare('SELECT order_id FROM v2_payment_closures WHERE order_id=?').bind(q.id).first();
  if(['options','start','confirm','proof'].includes(action)&&(p?.enabled!==true||p.environment!==q.environment||closed))fail('PAYMENT_DISABLED',503);
  const known=await ownLink(db,q.id);
- const request={action,quote:q,...(known?{orderId:known.broker_order_id}:{}),...(input.bankAccountId!==undefined?{bankAccountId:input.bankAccountId}:{}),...(action==='proof'?{proof:input.proof}:{})};
+ const brokerAction=action==='options'&&known?'status':action;
+ const request={action:brokerAction,quote:q,...(known?{orderId:known.broker_order_id}:{}),...(input.bankAccountId!==undefined?{bankAccountId:input.bankAccountId}:{}),...(action==='proof'?{proof:input.proof}:{})};
  const result=await broker(request);
  // The real broker transport authenticated the exact response and request nonce.
  // A test-only dependency can inject a synthetic broker; never exposed on a route.
- if(result.quoteDigest!==q.quoteDigest||!(typeof result.orderId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(result.orderId)||result.orderId===null&&action==='cancel'&&!known&&result.state==='cancelled'))fail('PAYMENT_BROKER_ORDER_MISMATCH');
+ if(result.quoteDigest!==q.quoteDigest||!(typeof result.orderId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(result.orderId)||brokerUnlinkedOrder(result,brokerAction,known?.broker_order_id)))fail('PAYMENT_BROKER_ORDER_MISMATCH');
+ if(known&&result.orderId!==known.broker_order_id)fail('PAYMENT_BROKER_ORDER_MISMATCH');
  if(result.orderId!==null)await bindBroker(db,uid,q,result.orderId);
  let refund=null;
  if(result.refund)refund=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,result.refund);
