@@ -47,12 +47,13 @@ export async function requestSubscription(db,id,input,now){
   if(prior!==input.revision)fail('STALE_REQUEST');
   if(input.action==='cancel'){
    if(q?.state!=='pending')fail('NO_PENDING_REQUEST');
+   if(await tx.prepare('SELECT id FROM v2_payment_orders WHERE uid=? AND request_revision=? FOR UPDATE').bind(id,prior).first())fail('PAYMENT_REVIEW_REQUIRED');
    await tx.prepare("UPDATE v2_subscription_requests SET state='cancelled',revision=?,actor=?,reason='',updated_at=clock_timestamp() WHERE uid=?").bind(next,id,id).run();
   }else{
    if(r.engine.settings.availability!=='available'||!r.engine.nativePlans.has(input.planId)||q?.state==='pending')fail('PLAN_UNAVAILABLE_OR_PENDING');
    const {account}=await runtimeAccount(tx,r.engine,u,now);
    subscriptionExpiry(account,profileKeyFor(input.planId),Number(r.engine.nativePlans.get(input.planId).duration_days),now);
-   await tx.prepare("INSERT INTO v2_subscription_requests(uid,release_id,plan_id,revision,state,actor) VALUES(?,?,?,?,'pending',?) ON CONFLICT(uid) DO UPDATE SET release_id=EXCLUDED.release_id,plan_id=EXCLUDED.plan_id,revision=EXCLUDED.revision,state='pending',actor=EXCLUDED.actor,reason='',updated_at=clock_timestamp()").bind(id,r.engine.id,input.planId,next,id).run();
+   await tx.prepare("INSERT INTO v2_subscription_requests(uid,release_id,plan_id,revision,state,actor) VALUES(?,?,?,?,'pending',?) ON CONFLICT(uid) DO UPDATE SET release_id=EXCLUDED.release_id,plan_id=EXCLUDED.plan_id,revision=EXCLUDED.revision,state='pending',actor=EXCLUDED.actor,payment_order_id=NULL,reason='',updated_at=clock_timestamp()").bind(id,r.engine.id,input.planId,next,id).run();
   }
   await audit(tx,id,input.action==='request'?'subscription_request':'subscription_cancel',id,prior,next,input.action);
   return {revision:next,state:input.action==='request'?'pending':'cancelled'}
@@ -73,15 +74,18 @@ export async function decideSubscription(db,owner,input,now){
   if(!q||q.state!=='pending'||q.release_id!==r.engine.id||prior!==input.revision)fail('STALE_REQUEST');
   const plan=r.engine.nativePlans.get(q.plan_id),key=profileKeyFor(q.plan_id);if(!plan)fail('PLAN_UNAVAILABLE');
   await verifyOwnerStepUp(tx,owner,input.password,input.code);
+  // This existing owner-only path is a manual grant, not proof of payment.
+  // Never bypass the broker for a request that already has a payment order.
+  if(await tx.prepare('SELECT id FROM v2_payment_orders WHERE uid=? AND request_revision=? FOR UPDATE').bind(input.uid,prior).first())fail('PAYMENT_REVIEW_REQUIRED');
   let expiry=null;
   if(input.action==='approve'){
    const {account}=await runtimeAccount(tx,r.engine,u,now);
    expiry=subscriptionExpiry(account,key,Number(plan.duration_days),now);
-   await tx.prepare("INSERT INTO v2_student_assignments(uid,release_id,profile_key,mode,expires_at,actor) VALUES(?,?,?,'native',?,?) ON CONFLICT(uid) DO UPDATE SET release_id=EXCLUDED.release_id,profile_key=EXCLUDED.profile_key,mode='native',expires_at=EXCLUDED.expires_at,actor=EXCLUDED.actor").bind(input.uid,r.engine.id,key,expiry,owner).run();
+   await tx.prepare("INSERT INTO v2_student_assignments(uid,release_id,profile_key,mode,expires_at,actor) VALUES(?,?,?,'native',?,?) ON CONFLICT(uid) DO UPDATE SET release_id=EXCLUDED.release_id,profile_key=EXCLUDED.profile_key,mode='native',expires_at=EXCLUDED.expires_at,actor=EXCLUDED.actor,payment_order_id=NULL").bind(input.uid,r.engine.id,key,expiry,owner).run();
   }
   const state=input.action==='approve'?'approved':'declined';
   await tx.prepare('UPDATE v2_subscription_requests SET state=?,revision=?,actor=?,reason=?,updated_at=clock_timestamp() WHERE uid=?').bind(state,next,owner,input.reason.trim(),input.uid).run();
-  await audit(tx,owner,input.action==='approve'?'subscription_approve':'subscription_decline',input.uid,prior,next,input.reason.trim());
+  await audit(tx,owner,input.action==='approve'?'subscription_approve':'subscription_decline',input.uid,prior,next,(input.action==='approve'?'Manual owner grant: '+input.reason.trim():input.reason.trim()).slice(0,240));
   return {state,revision:next,expires:expiry}
  }));
 }
