@@ -39,7 +39,7 @@ try{
  const cookie=await login(options.ADMIN_EMAIL)
  const r=await get('api/admin/database',cookie)
  assert.equal(r.status,200)
- assert.equal((await r.json()).migrations,11)
+ assert.equal((await r.json()).migrations,12)
  const security=await get('admin/product/security?lang=en',cookie);assert.equal(security.status,200);const securityHtml=await security.text();assert.match(securityHtml,/<td>Invalid details<\/td><td>1<\/td>/);assert.match(securityHtml,/<td>Successful sign-ins<\/td><td>1<\/td>/);assert.doesNotMatch(securityHtml,/fake-observation@example.invalid/);
  const health=await get('admin/product/health?lang=en',cookie);assert.equal(health.status,200);assert.match(await health.text(),/Database footprint/);
 
@@ -70,7 +70,7 @@ try{
  await assert.rejects(migrate(pool,dir),e=>e.code==='22012')
  assert.equal((await pool.query("SELECT to_regclass('academy.test_rollback') x")).rows[0].x,null)
  assert.equal((await pool.query('SELECT count(*) n FROM academy.users')).rows[0].n,2)
- assert.equal((await pool.query('SELECT count(*) n FROM academy.schema_history')).rows[0].n,11)
+ assert.equal((await pool.query('SELECT count(*) n FROM academy.schema_history')).rows[0].n,12)
  }finally{await pool.end();rmSync(dir,{recursive:true,force:true})}
  console.log('Fresh install, auth, permissions, redeploy without bootstrap, persistent sessions, logout and migration rollback verified')
 }finally{await stop()}
