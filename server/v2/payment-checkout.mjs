@@ -51,7 +51,7 @@ async function closeAcademyOrder(db,uid,q,bid){
   const req=await tx.prepare('SELECT revision,state FROM v2_subscription_requests WHERE uid=? FOR UPDATE').bind(uid).first();
   const actual=quote(await ownOrder(tx,uid,q.id,true));
   const link=await ownLink(tx,q.id);
-  if(actual.quoteDigest!==q.quoteDigest||link?.broker_order_id!==bid)fail('PAYMENT_BROKER_ORDER_MISMATCH');
+  if(actual.quoteDigest!==q.quoteDigest||(link?.broker_order_id??null)!==bid)fail('PAYMENT_BROKER_ORDER_MISMATCH');
   if(await tx.prepare('SELECT order_id FROM v2_payment_receipts WHERE order_id=?').bind(q.id).first())fail('PAYMENT_REVIEW_REQUIRED');
   if(await tx.prepare('SELECT order_id FROM v2_payment_closures WHERE order_id=?').bind(q.id).first())return;
   if(req?.state!=='pending'||Number(req.revision)!==q.requestRevision)fail('PAYMENT_REQUEST_STALE');
@@ -89,8 +89,8 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
  const result=await broker(request);
  // The real broker transport authenticated the exact response and request nonce.
  // A test-only dependency can inject a synthetic broker; never exposed on a route.
- if(result.quoteDigest!==q.quoteDigest||typeof result.orderId!=='string'||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(result.orderId))fail('PAYMENT_BROKER_ORDER_MISMATCH');
- await bindBroker(db,uid,q,result.orderId);
+ if(result.quoteDigest!==q.quoteDigest||!(typeof result.orderId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(result.orderId)||result.orderId===null&&action==='cancel'&&!known&&result.state==='cancelled'))fail('PAYMENT_BROKER_ORDER_MISMATCH');
+ if(result.orderId!==null)await bindBroker(db,uid,q,result.orderId);
  let refund=null;
  if(result.refund)refund=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,result.refund);
  let grant=null,brokerAcknowledged=false;
