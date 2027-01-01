@@ -13,9 +13,20 @@ const externalId=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const validMethod=(method,currency)=>['paypal','bank_transfer'].includes(method)&&['MAD','USD','EUR','SAR'].includes(currency)&&(method!=='paypal'||['USD','EUR'].includes(currency));
 const validEnv=v=>['sandbox','live'].includes(v);
-const quoteKeys=['id','product','uid','requestRevision','releaseId','planId','planRevision','amountMinor','currency','durationDays','method','environment'];
+const quoteKeys=['id','product','uid','requestRevision','releaseId','planId','planRevision','planAmountMinor','baseMinor','taxMinor','amountMinor','taxInclusive','taxRateBasisPoints','currency','durationDays','method','environment'];
+export function academyPriceMinor(planAmountMinor,taxRateBasisPoints,taxInclusive){
+ if(!integer(planAmountMinor,1,1000000000)||!integer(taxRateBasisPoints,0,10000)||typeof taxInclusive!=='boolean')fail('PAYMENT_PRICE_INVALID');
+ const price=BigInt(planAmountMinor),rate=BigInt(taxRateBasisPoints),denominator=taxInclusive?10000n+rate:10000n;
+ const taxMinor=Number((price*rate+denominator/2n)/denominator);
+ const baseMinor=taxInclusive?planAmountMinor-taxMinor:planAmountMinor;
+ const amountMinor=taxInclusive?planAmountMinor:planAmountMinor+taxMinor;
+ if(baseMinor<1)fail('PAYMENT_PRICE_INVALID');
+ return {planAmountMinor,baseMinor,taxMinor,amountMinor,taxInclusive,taxRateBasisPoints};
+}
 function validateQuote(q){
- if(!exact(q,quoteKeys)||!orderId(q.id)||q.product!==ACADEMY_PAYMENT_PRODUCT||!id(q.uid)||!id(q.releaseId)||!id(q.planId)||!integer(q.requestRevision,1,Number.MAX_SAFE_INTEGER-1)||!integer(q.planRevision,1,Number.MAX_SAFE_INTEGER)||!integer(q.amountMinor,1,1000000000)||!integer(q.durationDays,1,3650)||!validMethod(q.method,q.currency)||!validEnv(q.environment))fail('PAYMENT_QUOTE_INVALID');
+ if(!exact(q,quoteKeys)||!orderId(q.id)||q.product!==ACADEMY_PAYMENT_PRODUCT||!id(q.uid)||!id(q.releaseId)||!id(q.planId)||!integer(q.requestRevision,1,Number.MAX_SAFE_INTEGER-1)||!integer(q.planRevision,1,Number.MAX_SAFE_INTEGER)||!integer(q.planAmountMinor,1,1000000000)||!integer(q.baseMinor,1,1000000000)||!integer(q.taxMinor,0,1000000000)||!integer(q.amountMinor,1,2000000000)||typeof q.taxInclusive!=='boolean'||!integer(q.taxRateBasisPoints,0,10000)||!integer(q.durationDays,1,3650)||!validMethod(q.method,q.currency)||!validEnv(q.environment))fail('PAYMENT_QUOTE_INVALID');
+ const pricing=academyPriceMinor(q.planAmountMinor,q.taxRateBasisPoints,q.taxInclusive);
+ if(pricing.baseMinor!==q.baseMinor||pricing.taxMinor!==q.taxMinor||pricing.amountMinor!==q.amountMinor)fail('PAYMENT_QUOTE_INVALID');
  return q;
 }
 export function academyQuoteDigest(quote){
@@ -23,13 +34,13 @@ export function academyQuoteDigest(quote){
  return createHash('sha256').update(JSON.stringify(quoteKeys.map(k=>q[k]))).digest('hex');
 }
 function quoteFromRow(row){
- const q=validateQuote({id:row.id,product:row.product,uid:row.uid,requestRevision:Number(row.request_revision),releaseId:row.release_id,planId:row.plan_id,planRevision:Number(row.plan_revision),amountMinor:Number(row.amount_minor),currency:row.currency,durationDays:Number(row.duration_days),method:row.method,environment:row.environment});
+ const q=validateQuote({id:row.id,product:row.product,uid:row.uid,requestRevision:Number(row.request_revision),releaseId:row.release_id,planId:row.plan_id,planRevision:Number(row.plan_revision),planAmountMinor:Number(row.plan_amount_minor),baseMinor:Number(row.base_minor),taxMinor:Number(row.tax_minor),amountMinor:Number(row.amount_minor),taxInclusive:row.tax_inclusive,taxRateBasisPoints:Number(row.tax_rate_basis_points),currency:row.currency,durationDays:Number(row.duration_days),method:row.method,environment:row.environment});
  if(academyQuoteDigest(q)!==row.quote_digest)fail('PAYMENT_QUOTE_INTEGRITY');
  return q;
 }
 function verifiedReceipt(input){
  const keys=['product','orderId','uid','quoteDigest','method','environment','amountMinor','currency','brokerReceiptId','providerTransactionId'];
- if(!exact(input,keys)||input.product!==ACADEMY_PAYMENT_PRODUCT||!orderId(input.orderId)||!id(input.uid)||!/^[a-f0-9]{64}$/.test(input.quoteDigest)||!validMethod(input.method,input.currency)||!validEnv(input.environment)||!integer(input.amountMinor,1,1000000000)||!externalId(input.brokerReceiptId)||!externalId(input.providerTransactionId))fail('PAYMENT_RECEIPT_INVALID',400);
+ if(!exact(input,keys)||input.product!==ACADEMY_PAYMENT_PRODUCT||!orderId(input.orderId)||!id(input.uid)||!/^[a-f0-9]{64}$/.test(input.quoteDigest)||!validMethod(input.method,input.currency)||!validEnv(input.environment)||!integer(input.amountMinor,1,2000000000)||!externalId(input.brokerReceiptId)||!externalId(input.providerTransactionId))fail('PAYMENT_RECEIPT_INVALID',400);
  return input;
 }
 export function matchAcademyReceipt(quote,receipt){
@@ -42,7 +53,7 @@ async function lockedRuntime(tx){
  if(cfg?.enabled!==true||r.enabled!==true||r.engine.schema!==2||Number(cfg.revision)!==r.revision)fail('PAYMENT_RUNTIME_UNAVAILABLE',503);
  return r;
 }
-const readPolicy=tx=>tx.prepare('SELECT enabled,automatic_fulfillment,environment FROM v2_payment_policy WHERE singleton FOR SHARE').first();
+const readPolicy=tx=>tx.prepare('SELECT enabled,automatic_fulfillment,environment,tax_rate_basis_points,tax_inclusive FROM v2_payment_policy WHERE singleton FOR SHARE').first();
 async function student(tx,uid){
  const u=await tx.prepare('SELECT id,plan,expires,blocked,request FROM users WHERE id=? FOR UPDATE').bind(uid).first();
  const owner=await tx.prepare("SELECT data FROM records WHERE kind='owner' AND id='primary' FOR SHARE").first();
@@ -69,10 +80,10 @@ export async function prepareAcademyPaymentOrder(db,uid,input,now=Math.floor(Dat
   const {account}=await runtimeAccount(tx,runtime.engine,u,now);
   subscriptionExpiry(account,profileKeyFor(q.plan_id),Number(p.duration_days),now);
   const prior=await tx.prepare('SELECT * FROM v2_payment_orders WHERE uid=? AND request_revision=? FOR UPDATE').bind(uid,input.requestRevision).first();
-  const quote=validateQuote({id:prior?.id??'academy-'+randomUUID(),product:ACADEMY_PAYMENT_PRODUCT,uid,requestRevision:input.requestRevision,releaseId:runtime.engine.id,planId:q.plan_id,planRevision:Number(p.revision),amountMinor:Number(p.price_minor),currency:p.currency,durationDays:Number(p.duration_days),method:input.method,environment:policy.environment});
+  const quote=validateQuote({id:prior?.id??'academy-'+randomUUID(),product:ACADEMY_PAYMENT_PRODUCT,uid,requestRevision:input.requestRevision,releaseId:runtime.engine.id,planId:q.plan_id,planRevision:Number(p.revision),...academyPriceMinor(Number(p.price_minor),Number(policy.tax_rate_basis_points),policy.tax_inclusive),currency:p.currency,durationDays:Number(p.duration_days),method:input.method,environment:policy.environment});
   const quoteDigest=academyQuoteDigest(quote);
   if(prior){if(quoteFromRow(prior).uid!==uid||prior.quote_digest!==quoteDigest)fail('PAYMENT_QUOTE_ALREADY_EXISTS');return {...quote,quoteDigest};}
-  const inserted=await tx.prepare('INSERT INTO v2_payment_orders(id,product,uid,request_revision,release_id,plan_id,plan_revision,amount_minor,currency,duration_days,method,environment,quote_digest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(...quoteKeys.map(k=>quote[k]),quoteDigest).first();
+  const inserted=await tx.prepare('INSERT INTO v2_payment_orders(id,product,uid,request_revision,release_id,plan_id,plan_revision,plan_amount_minor,base_minor,tax_minor,amount_minor,tax_inclusive,tax_rate_basis_points,currency,duration_days,method,environment,quote_digest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(...quoteKeys.map(k=>quote[k]),quoteDigest).first();
   if(inserted?.id!==quote.id)fail('PAYMENT_QUOTE_NOT_PERSISTED',503);
   return {...quote,quoteDigest};
  });
@@ -103,7 +114,7 @@ export async function fulfillAcceptedAcademyPayment(db,oid,now=Math.floor(Date.n
   validateStoredReceipt(q,receipt);
   if(q.environment!=='live'||q.uid!==u.id||req?.uid!==u.id||req.state!=='pending'||Number(req.revision)!==q.requestRevision||req.release_id!==q.releaseId||req.plan_id!==q.planId||runtime.engine.id!==q.releaseId)fail('PAYMENT_FULFILLMENT_STALE');
   const p=runtime.engine.nativePlans.get(q.planId);
-  if(!p||Number(p.revision)!==q.planRevision||Number(p.price_minor)!==q.amountMinor||p.currency!==q.currency||Number(p.duration_days)!==q.durationDays)fail('PAYMENT_FULFILLMENT_STALE');
+  if(!p||Number(p.revision)!==q.planRevision||Number(p.price_minor)!==q.planAmountMinor||p.currency!==q.currency||Number(p.duration_days)!==q.durationDays)fail('PAYMENT_FULFILLMENT_STALE');
   const {account}=await runtimeAccount(tx,runtime.engine,u,now);
   const expiry=subscriptionExpiry(account,profileKeyFor(q.planId),q.durationDays,now);
   const applied=await tx.prepare('INSERT INTO v2_payment_fulfillments(order_id,uid,request_revision,resulting_expiry) VALUES(?,?,?,?) RETURNING order_id').bind(oid,u.id,q.requestRevision,expiry).first();
