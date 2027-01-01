@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {academyQuoteDigest,matchAcademyReceipt,prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,fulfillAcceptedAcademyPayment,acceptVerifiedAcademyRefund,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
 import {snapshotDigest} from '../server/v2/release-candidate.mjs';
 import {defaultDraft} from '../server/v2/entitlements.mjs';
+import {academyCheckoutAction} from '../server/v2/payment-checkout.mjs';
+import {reconcileAcademyPayments} from '../server/v2/payment-reconcile.mjs';
 const release='release-00000000-0000-0000-0000-000000000001',plan='v2-00000000-0000-0000-0000-000000000001';
 const now=()=>Math.floor(Date.now()/1000);
 const uid='student-a',other='student-b';
@@ -12,7 +14,7 @@ function fixture({currency='USD',environment='live',enabled=true,automatic=true,
  const candidate={id:release,digest:snapshotDigest(snapshot),snapshot};
  const user=id=>({id,plan:'',expires:0,blocked:0,request:''});
  const req=id=>({uid:id,release_id:release,plan_id:plan,revision:1,state:'pending'});
- let state={users:{[uid]:user(uid),[other]:user(other)},requests:{[uid]:req(uid),[other]:req(other)},orders:{},receipts:{},fulfillments:{},assignments:{},refunds:{},refundResolutions:{},policy:{enabled,automatic_fulfillment:automatic,environment,tax_rate_basis_points:taxRate,tax_inclusive:taxInclusive}};
+ let state={users:{[uid]:user(uid),[other]:user(other)},requests:{[uid]:req(uid),[other]:req(other)},orders:{},receipts:{},fulfillments:{},assignments:{},refunds:{},refundResolutions:{},links:{},closures:{},queue:{},policy:{enabled,automatic_fulfillment:automatic,environment,tax_rate_basis_points:taxRate,tax_inclusive:taxInclusive}};
  const db={
   get state(){return state},
   async withTransaction(fn){const prior=structuredClone(state);try{return await fn(db)}catch(e){state=prior;throw e}},
@@ -32,7 +34,13 @@ function fixture({currency='USD',environment='live',enabled=true,automatic=true,
     if(sql.startsWith('SELECT uid,release_id,profile_key,mode,expires_at')&&sql.includes('FROM v2_student_assignments'))return state.assignments[a[0]];
     if(sql.startsWith('SELECT feature_key,denied'))return [];
     if(sql.startsWith('SELECT * FROM v2_payment_orders WHERE uid='))return Object.values(state.orders).find(x=>x.uid===a[0]&&x.request_revision===a[1]);
-    if(sql.startsWith('SELECT * FROM v2_payment_orders WHERE id='))return state.orders[a[0]];
+    if(sql.startsWith('SELECT * FROM v2_payment_orders WHERE id='))return a.length>1&&state.orders[a[0]]?.uid!==a[1]?undefined:state.orders[a[0]];
+    if(sql.startsWith('SELECT enabled FROM v2_payment_policy'))return {enabled:state.policy.enabled};
+    if(sql.startsWith('SELECT broker_order_id FROM v2_payment_broker_links'))return state.links[a[0]];
+    if(sql.startsWith('SELECT order_id FROM v2_payment_closures'))return state.closures[a[0]];
+    if(sql.startsWith('SELECT revision,state FROM v2_subscription_requests'))return state.requests[a[0]];
+    if(sql.startsWith('SELECT resulting_expiry FROM v2_payment_fulfillments'))return state.fulfillments[a[0]];
+    if(sql.startsWith('SELECT order_id FROM v2_payment_receipts'))return state.receipts[a[0]];
     if(sql.startsWith('SELECT uid FROM v2_payment_orders'))return state.orders[a[0]]&&{uid:state.orders[a[0]].uid};
     if(sql.startsWith('SELECT uid,request_revision,resulting_expiry'))return state.fulfillments[a[0]];
     if(sql.startsWith('SELECT uid,resulting_expiry,prior_assignment'))return state.fulfillments[a[0]];
@@ -40,6 +48,10 @@ function fixture({currency='USD',environment='live',enabled=true,automatic=true,
     if(sql.startsWith('SELECT completed_minor,full,reference FROM v2_payment_refunds'))return state.refunds[a[0]]?.at(-1);
     if(sql.startsWith('SELECT outcome FROM v2_payment_refund_resolutions'))return state.refundResolutions[a[0]];
     if(sql.startsWith('SELECT * FROM v2_payment_receipts'))return state.receipts[a[0]];
+    if(sql.startsWith('INSERT INTO v2_payment_broker_links')){state.links[a[0]]={broker_order_id:a[1]};return {order_id:a[0]};}
+    if(sql.startsWith('INSERT INTO v2_payment_reconcile_queue')){state.queue[a[0]]=true;return {};}
+    if(sql.startsWith('INSERT INTO v2_payment_closures')){state.closures[a[0]]={order_id:a[0],broker_order_id:a[1]};return {};}
+    if(sql.startsWith("UPDATE v2_subscription_requests SET state='cancelled'")){const r=state.requests[a[1]];r.state='cancelled';r.revision++;return {};}
     if(sql.startsWith('INSERT INTO v2_payment_orders')){
      const keys='id product uid request_revision release_id plan_id plan_revision plan_amount_minor base_minor tax_minor amount_minor tax_inclusive tax_rate_basis_points currency duration_days method environment quote_digest'.split(' ');
      state.orders[a[0]]=Object.fromEntries(keys.map((k,i)=>[k,a[i]]));return {id:a[0]};
@@ -150,4 +162,29 @@ test('full refund cannot alter a later grant; refund of latest renewal restores 
  assert.equal(wrong.outcome,'owner_review');assert.deepEqual(db.state.assignments[uid],later);
  const latest=await acceptVerifiedAcademyRefund(db,uid,third.id,third.quoteDigest,{completedMinor:String(third.amountMinor),full:true});
  assert.equal(latest.outcome,'owner_review');assert.deepEqual(db.state.assignments[uid],later);
+});
+
+test('checkout links exact broker order, reconciles authenticated receipt and acknowledges grant; other student cannot use order',async()=>{
+ const db=fixture(),bid='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',actions=[];const broker=async envelope=>{
+  actions.push(envelope.action);
+  const q=envelope.quote;
+  if(envelope.action==='options')return {orderId:bid,quoteDigest:q.quoteDigest,state:'quoted',methods:{paypal:true,bankTransfer:false,bankAccounts:[]}};
+  assert.equal(envelope.orderId,bid);
+  if(envelope.action==='status')return {orderId:bid,quoteDigest:q.quoteDigest,state:'paid',receipt:receiptFor(q)};
+  if(envelope.action==='ack')return {orderId:bid,quoteDigest:q.quoteDigest,state:'fulfilled'};
+  throw Error('unexpected broker action');
+ };
+ const v=await academyCheckoutAction(db,uid,{action:'options',requestRevision:1,method:'paypal'},{broker});
+ assert.equal(v.state,'quoted');assert.equal(db.state.links[v.orderId].broker_order_id,bid);assert.equal(db.state.queue[v.orderId],true);
+ await assert.rejects(academyCheckoutAction(db,other,{action:'status',orderId:v.orderId},{broker}),/PAYMENT_ORDER_UNKNOWN/);
+ const settled=await academyCheckoutAction(db,uid,{action:'status',orderId:v.orderId},{broker});
+ assert.equal(settled.accessGranted,true);assert.equal(settled.brokerAcknowledged,true);assert.deepEqual(actions,['options','status','ack']);
+});
+test('signed no-central-order cancellation releases only the matching local request',async()=>{
+ const db=fixture(),q=await prepare(db);
+ const broker=async envelope=>{assert.equal(envelope.action,'cancel');assert.equal(envelope.orderId,undefined);return {orderId:null,quoteDigest:q.quoteDigest,state:'cancelled'};};
+ const v=await academyCheckoutAction(db,uid,{action:'cancel',orderId:q.id},{broker});assert.equal(v.state,'cancelled');assert.equal(db.state.requests[uid].state,'cancelled');assert.equal(db.state.requests[other].state,'pending');assert.equal(db.state.closures[q.id].broker_order_id,null);
+});
+test('scheduled reconciliation is dormant when disabled and makes no broker request',async()=>{
+ const db=fixture({enabled:false});let called=0;assert.deepEqual(await reconcileAcademyPayments(db,{configured:()=>true,makeBroker:()=>{called++;throw Error('unexpected')}}),{checked:0,disabled:true});assert.equal(called,0);
 });
