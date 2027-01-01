@@ -1,6 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {createAcademyBrokerClient,academyCommerceSignature,brokerConfig,checkedPayPalApprovalUrl,normalizeAcademyProof} from '../server/v2/payment-broker.mjs';
 import {renderStudentPayments,renderOwnerPaymentSettings,renderAcademyInvoice,academyPaymentScript} from '../server/v2/payment-ui.mjs';
+import {renderAcademyPublicPricing} from '../server/v2/public-runtime.mjs';
+import {academyMetadata,academySitemap} from '../server/public-seo.mjs';
 const secret='a'.repeat(48),now=1800000000,nonce='aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',bid='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',quote={id:'academy-cccccccc-cccc-4ccc-cccc-cccccccccccc',product:'academy-membership-v1',quoteDigest:'d'.repeat(64),method:'paypal',environment:'sandbox',baseMinor:100,taxMinor:20,amountMinor:120,currency:'USD'};
 const config={endpoint:'https://harrab-commerce.internal/api/internal/academy-commerce',key:secret};
 const reply=(data={},headers={},status=200)=>{
@@ -37,4 +39,18 @@ test('bank proof bounded, exact declared type and data; UI never displays unveri
  assert.doesNotMatch(renderAcademyInvoice(null,'en'),/Paid</);
  assert.match(renderOwnerPaymentSettings({revision:0,enabled:false,automaticFulfillment:false,environment:'sandbox',taxRateBasisPoints:0,taxInclusive:true,brokerAvailable:false},'ar'),/غير مُعدّ/);
  new Function(academyPaymentScript);
+});
+
+test('public Academy pricing uses owner-listed/dynamic gross values and bilingual canonical route',()=>{
+ const html=renderAcademyPublicPricing([{name:'<Plan>',description:'Private learning',price:'12.34',gross:'14.81',currency:'USD',days:30,checkout:true}],true,true,'en');
+ assert.match(html,/14\.81 USD/);assert.doesNotMatch(html,/12\.34 USD/);assert.match(html,/&lt;Plan&gt;/);assert.match(html,/href="\/account"/);
+ assert.match(renderAcademyPublicPricing([],false,false,'ar'),/لا توجد خطط/);
+ assert.match(academyMetadata('https://academy.harrab-cloud.space','/pricing','en'),/pricing\?lang=en/);
+ assert.match(academySitemap('https://academy.harrab-cloud.space'),/pricing\?lang=ar/);
+});
+test('signed cancellation may omit central UUID only before any central order existed',async()=>{
+ const call=client(async()=>reply({orderId:null,state:'cancelled'}));
+ assert.equal((await call({action:'cancel',quote})).orderId,null);
+ await assert.rejects(call({action:'cancel',quote,orderId:bid}),/BROKER_RESPONSE_INVALID/);
+ await assert.rejects(call({action:'status',quote}),/BROKER_RESPONSE_INVALID/);
 });
