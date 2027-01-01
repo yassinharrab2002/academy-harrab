@@ -81,10 +81,26 @@ CREATE TABLE v2_payment_fulfillments (
  uid text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
  request_revision bigint NOT NULL CHECK(request_revision>=1),
  resulting_expiry bigint NOT NULL CHECK(resulting_expiry>0),
+ prior_assignment jsonb CHECK(prior_assignment IS NULL OR jsonb_typeof(prior_assignment)='object'),
  fulfilled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(uid,request_revision),
  UNIQUE(order_id,uid),
  FOREIGN KEY(order_id,uid,request_revision) REFERENCES v2_payment_orders(id,uid,request_revision) ON DELETE RESTRICT
+);
+CREATE TABLE v2_payment_refunds (
+ order_id text NOT NULL REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
+ completed_minor bigint NOT NULL CHECK(completed_minor BETWEEN 1 AND 2000000000),
+ full boolean NOT NULL,
+ reference text CHECK(length(reference) BETWEEN 1 AND 128),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(order_id,completed_minor)
+);
+CREATE TABLE v2_payment_refund_resolutions (
+ order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
+ completed_minor bigint NOT NULL,
+ outcome text NOT NULL CHECK(outcome IN ('restored_prior','removed_refunded_assignment','no_fulfillment','owner_review')),
+ resolved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ FOREIGN KEY(order_id,completed_minor) REFERENCES v2_payment_refunds(order_id,completed_minor) ON DELETE RESTRICT
 );
 -- Provenance: owner assignments keep the existing actor; broker grants do not
 -- impersonate an owner or student and must reference the exact student's order.
@@ -111,6 +127,8 @@ $$;
 CREATE TRIGGER v2_payment_policy_audit_immutable BEFORE UPDATE OR DELETE ON v2_payment_policy_audit FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
 CREATE TRIGGER v2_payment_link_immutable BEFORE UPDATE OR DELETE ON v2_payment_broker_links FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
 CREATE TRIGGER v2_payment_closure_immutable BEFORE UPDATE OR DELETE ON v2_payment_closures FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
+CREATE TRIGGER v2_payment_refund_immutable BEFORE UPDATE OR DELETE ON v2_payment_refunds FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
+CREATE TRIGGER v2_payment_refund_resolution_immutable BEFORE UPDATE OR DELETE ON v2_payment_refund_resolutions FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
 CREATE TRIGGER v2_payment_order_immutable BEFORE UPDATE OR DELETE ON v2_payment_orders FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
 CREATE TRIGGER v2_payment_receipt_immutable BEFORE UPDATE OR DELETE ON v2_payment_receipts FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
 CREATE TRIGGER v2_payment_fulfillment_immutable BEFORE UPDATE OR DELETE ON v2_payment_fulfillments FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
