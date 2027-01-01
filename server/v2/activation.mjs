@@ -81,7 +81,7 @@ export async function activationReview(db,uid,course,releaseId,input=null,now=Ma
   for(const a of v.assignments)await tx.prepare('INSERT INTO v2_student_assignments(uid,release_id,profile_key,mode,expires_at,actor) VALUES(?,?,?,?,?,?)').bind(a.uid,releaseId,a.profile,a.mode,a.days?now+a.days*86400:0,uid).run();
   for(const a of v.existing){
    const expired=a.mode==='native'&&Number(a.expires_at)<=now;
-   await tx.prepare('UPDATE v2_student_assignments SET release_id=?,profile_key=?,mode=?,expires_at=?,actor=? WHERE uid=?').bind(releaseId,expired?'free':a.profile_key,expired?'free':a.mode,expired?0:Number(a.expires_at),uid,a.uid).run();
+   await tx.prepare('UPDATE v2_student_assignments SET release_id=?,profile_key=?,mode=?,expires_at=?,actor=?,payment_order_id=NULL WHERE uid=?').bind(releaseId,expired?'free':a.profile_key,expired?'free':a.mode,expired?0:Number(a.expires_at),uid,a.uid).run();
   }
   await tx.prepare("UPDATE v2_enrollment_reviews SET state='applied',updated_at=clock_timestamp() WHERE state='draft'").run();
   const next=v.revision+1;
@@ -182,7 +182,7 @@ export async function executeDueContentSchedule(db,course,now){
   else{
    const next=v.revision+1;
    // Keep each assignment's profile, mode and expiry exactly; only move the release pointer.
-   const moved=await tx.prepare('UPDATE v2_student_assignments SET release_id=?,actor=? WHERE release_id=? RETURNING uid').bind(s.releaseId,s.owner,s.priorRelease).all();if(moved.results.length!==v.existing.length)fail('ACTIVATION_CHANGED');
+   const moved=await tx.prepare('UPDATE v2_student_assignments SET release_id=?,actor=?,payment_order_id=NULL WHERE release_id=? RETURNING uid').bind(s.releaseId,s.owner,s.priorRelease).all();if(moved.results.length!==v.existing.length)fail('ACTIVATION_CHANGED');
    const pointer=await tx.prepare('UPDATE v2_active_runtime SET release_id=?,config_revision=?,actor=?,activated_at=clock_timestamp() WHERE singleton AND release_id=? RETURNING release_id').bind(s.releaseId,next,s.owner,s.priorRelease).first();if(pointer?.release_id!==s.releaseId)fail('ACTIVATION_CHANGED');
    const saved=await tx.prepare('UPDATE v2_access_config SET revision=?,updated_at=clock_timestamp() WHERE singleton AND revision=? AND enabled=true RETURNING revision').bind(next,v.revision).first();if(Number(saved?.revision)!==next)fail('ACTIVATION_CHANGED');
    await tx.prepare("INSERT INTO v2_policy_audit(actor,action,target,prior_revision,next_revision,reason) VALUES(?,'activate',?,?,?,?)").bind(s.owner,s.releaseId,v.revision,next,('Scheduled content: '+s.reason).slice(0,240)).run();
