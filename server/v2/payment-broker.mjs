@@ -3,11 +3,12 @@ import {DraftPolicyError} from './draft-policy.mjs';
 const fail=(code,status=502)=>{throw new DraftPolicyError(code,status)};
 const PATH='/api/internal/academy-commerce';
 const HEADERS={timestamp:'X-Harrab-Commerce-Timestamp',nonce:'X-Harrab-Commerce-Nonce',signature:'X-Harrab-Commerce-Signature'};
-const actions=new Set(['start','status','confirm','cancel','proof','invoice','refund-status']);
+const actions=new Set(['options','start','status','confirm','cancel','proof','invoice','refund-status']);
 const limit=2*1024*1024;
 const HEX=/^[a-f0-9]{64}$/;
 const NONCE=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const id=v=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
+const id=v=>typeof v==='string'&&NONCE.test(v);
+const states=new Set(['quoted','creating','approval_pending','transfer_pending','proof_pending','paid','fulfilled','refund_pending','refunded','cancelled','review']);
 const str=(v,max)=>typeof v==='string'&&v.length<=max&&!/[\u0000-\u001f\u007f]/.test(v);
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const allowed=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.includes(k));
@@ -64,8 +65,16 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher=globalT
   if(!timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(signature,'hex')))fail('BROKER_RESPONSE_AUTH_INVALID');
   let parsed;try{parsed=JSON.parse(result);}catch{fail('BROKER_RESPONSE_INVALID');}
   if(parsed?.success===false&&exact(parsed,['success','error'])&&exact(parsed.error,['code'])&&/^[A-Z0-9_]{1,80}$/.test(parsed.error.code))fail(parsed.error.code,response.status>=400&&response.status<500?409:503);
-  if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!allowed(parsed.data,['orderId','quoteDigest','state','approvalUrl','bankDetails','transferReference','methods','receipt','invoice'])||parsed.data.quoteDigest!==envelope.quote.quoteDigest||!id(parsed.data.orderId)||!str(parsed.data.state,64)||envelope.orderId!==undefined&&parsed.data.orderId!==envelope.orderId)fail('BROKER_RESPONSE_INVALID');
+  if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!allowed(parsed.data,['orderId','quoteDigest','state','approvalUrl','bankDetails','transferReference','methods','receipt','invoice'])||parsed.data.quoteDigest!==envelope.quote.quoteDigest||!id(parsed.data.orderId)||!states.has(parsed.data.state)||envelope.orderId!==undefined&&parsed.data.orderId!==envelope.orderId)fail('BROKER_RESPONSE_INVALID');
   if(parsed.data.approvalUrl!==undefined){if(envelope.quote.method!=='paypal')fail('BROKER_APPROVAL_URL_INVALID');parsed.data.approvalUrl=checkedPayPalApprovalUrl(parsed.data.approvalUrl,envelope.quote.environment);}
-  return parsed.data;
+  const d=parsed.data;
+  if(d.methods!==undefined&&(!exact(d.methods,['paypal','bankTransfer','bankAccounts'])||typeof d.methods.paypal!=='boolean'||typeof d.methods.bankTransfer!=='boolean'||!Array.isArray(d.methods.bankAccounts)||d.methods.bankAccounts.length>32||d.methods.bankAccounts.some(a=>!exact(a,['id','bank_name','currency'])||!id(a.id)||!str(a.bank_name,120)||!/^[A-Z]{3}$/.test(a.currency))))fail('BROKER_RESPONSE_INVALID');
+  if(d.bankDetails!==undefined&&(!exact(d.bankDetails,['bank_name','account_holder_name','iban','swift_bic','account_number','currency','payment_instructions','instructions'])||Object.values(d.bankDetails).some(v=>v!==null&&!str(v,2000))))fail('BROKER_RESPONSE_INVALID');
+  if(d.transferReference!==undefined&&!str(d.transferReference,160))fail('BROKER_RESPONSE_INVALID');
+  if(d.invoice!==undefined){
+   const v=d.invoice;
+   if(!exact(v,['number','product','amountMinor','taxMinor','totalMinor','currency','issuedAt','status','description'])||!str(v.number,128)||v.product!=='academy-membership-v1'||![v.amountMinor,v.taxMinor,v.totalMinor].every(x=>typeof x==='string'&&/^(0|[1-9][0-9]{0,9})$/.test(x))||BigInt(v.amountMinor)+BigInt(v.taxMinor)!==BigInt(v.totalMinor)||Number(v.amountMinor)!==envelope.quote.baseMinor||Number(v.taxMinor)!==envelope.quote.taxMinor||Number(v.totalMinor)!==envelope.quote.amountMinor||v.currency!==envelope.quote.currency||!str(v.issuedAt,64)||!Number.isFinite(Date.parse(v.issuedAt))||!['paid','void'].includes(v.status)||!str(v.description,500))fail('BROKER_INVOICE_INVALID');
+  }
+  return d;
  };
 }
