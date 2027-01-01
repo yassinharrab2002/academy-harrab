@@ -7,7 +7,6 @@ const fail=(code,status=409)=>{throw new DraftPolicyError(code,status)};
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const uidOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,90}$/.test(x);
 const orderOK=x=>typeof x==='string'&&/^academy-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
-const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x.replace(/^(.{23})-/,'$1-'));// validated separately by broker transport
 const policy=tx=>tx.prepare('SELECT enabled,automatic_fulfillment,environment,tax_rate_basis_points,tax_inclusive,revision FROM v2_payment_policy WHERE singleton FOR SHARE').first();
 function policyView(p,available){if(!p)fail('PAYMENT_POLICY_UNAVAILABLE',503);return {enabled:p.enabled===true,automaticFulfillment:p.automatic_fulfillment===true,environment:p.environment,taxRateBasisPoints:Number(p.tax_rate_basis_points),taxInclusive:p.tax_inclusive===true,revision:Number(p.revision),brokerAvailable:available===true};}
 export async function ownerPaymentSettings(db,owner,input=null){
@@ -89,7 +88,7 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
  const result=await broker(request);
  // The real broker transport authenticated the exact response and request nonce.
  // A test-only dependency can inject a synthetic broker; never exposed on a route.
- if(result.quoteDigest!==q.quoteDigest)fail('PAYMENT_BROKER_ORDER_MISMATCH');
+ if(result.quoteDigest!==q.quoteDigest||typeof result.orderId!=='string'||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(result.orderId))fail('PAYMENT_BROKER_ORDER_MISMATCH');
  await bindBroker(db,uid,q,result.orderId);
  let grant=null;
  if(['paid','fulfilled'].includes(result.state)&&result.receipt){
