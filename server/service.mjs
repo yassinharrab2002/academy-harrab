@@ -32,7 +32,7 @@ import {renderStudyHub,renderReferenceLibrary,renderCertificatePage,renderLearni
 import {activeLabPolicy} from './v2/active-tools.mjs'
 import {activeLearningSummary,activeReaderCatalog,activeReaderLesson,activeReaderProgress} from './v2/active-learning.mjs'
 import {reserveV2StudyLease} from './v2/study-lease.mjs'
-import {publicReleaseModel,renderPublicRelease} from './v2/public-runtime.mjs'
+import {publicReleaseModel,renderPublicRelease,renderAcademyPublicPricing} from './v2/public-runtime.mjs'
 import {PUBLIC_SEO_PATHS,academyMetadata,academyRobots,academySitemap,publicIndexPaths,publicLocaleLinks,indexNowProof} from './public-seo.mjs';
 import {academyLlms} from './five-axis-content.mjs';
 import {readRuntimeConfig,learningRuntimeHeld,readAccessPreview} from './v2/runtime-access.mjs'
@@ -325,7 +325,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  return send(head+'<title>'+t('Verify certificate','التحقق من الشهادة')+' | Academy</title></head><body>'+nav(!!identity)+'<main class="wrap portal"><section class="academyBanner"><h1>'+t('Verify a completion certificate','التحقق من شهادة الإتمام')+'</h1><p>'+t('Check the Academy issuance record.','تحقق من سجل الإصدار لدى الأكاديمية.')+'</p></section><form method="get" action="/verify-certificate"><input type="hidden" name="lang" value="'+locale+'"><label>'+t('Certificate number','رقم الشهادة')+'<input name="token" dir="ltr" maxlength="48" required value="'+esc(token.slice(0,48))+'"></label><button class="btn primary">'+t('Verify','تحقق')+'</button></form>'+(valid?'<article><h2>'+t('Valid completion certificate','شهادة إتمام صالحة')+'</h2><p>'+esc(cert.course)+'</p><p>'+t('Units passed: ','الوحدات المجتازة: ')+esc(cert.units)+'</p><p>'+t('Issued: ','تاريخ الإصدار: ')+esc(new Date(cert.issued*1000).toISOString().slice(0,10))+'</p><p>'+t('This page does not disclose the student’s identity or email.','لا تعرض هذه الصفحة هوية الطالب أو بريده الإلكتروني.')+'</p></article>':token?'<p role="status">'+t('Certificate not found or revoked.','الشهادة غير موجودة أو ملغاة.')+'</p>':'')+'</main></body></html>');
 
  }
- if(!path||['courses','about'].includes(path)){
+ if(!path||['courses','about','pricing'].includes(path)){
   if(post)fail('طريقة غير مقبولة',405);
   let publicRuntime;try{publicRuntime=await readRuntimeConfig(db)}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
   if(publicRuntime.enabled){
@@ -334,10 +334,11 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
     const model=publicReleaseModel(publicRuntime,locale,await publicPaymentPricing(db)),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
     publicIndexable=publicIndexPaths(publicRuntime).includes(url.pathname);
     const meta=academyMetadata(url.origin,url.pathname,locale,{indexable:publicIndexable&&!identity,visible:model.visible,defaultLocale:publicRuntime.engine.settings.default_locale});
-    return send(head+meta+'</head><body>'+nav(!!identity)+renderPublicRelease(model,path,!!identity,locale)+ecosystemFooter(locale)+'</body></html>');
+    return send(head+meta+'</head><body>'+nav(!!identity)+(path==='pricing'?renderAcademyPublicPricing(model.plans,!!identity,model.registration,locale):renderPublicRelease(model,path,!!identity,locale))+ecosystemFooter(locale)+'</body></html>');
    }catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
   }
  }
+ if(path==='pricing'){const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+academyMetadata(url.origin,'/pricing',locale,{indexable:!identity})+'</head><body>'+nav(!!identity)+renderAcademyPublicPricing(plans.filter(p=>p.active===true),!!identity,cfg.open!==false,locale)+ecosystemFooter(locale)+'</body></html>');}
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
  if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/payments','account/payment-invoice','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates','study/calendar'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
