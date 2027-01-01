@@ -100,7 +100,7 @@ test('actual service public routes work against synthetic lesson metadata and a 
   const chosen=await serve(new Request(root+'/?lang=ar',{headers:{cookie:'academy_lang=en'}}),db,null);
   assert.match(await chosen.text(),/<html lang="ar"/);
   const signed=await serve(new Request(root+'/?lang=en'),db,{userId:'student'});assert.equal(signed.headers.get('X-Robots-Tag'),'noindex');
-  const sitemap=await serve(new Request(root+'/sitemap.xml'),db,null);assert.equal(sitemap.status,200);const xml=await sitemap.text();assert.equal((xml.match(/<url>/g)||[]).length,8);assert.match(xml,/xhtml:link/);assert.doesNotMatch(xml,/harrab-cloud\.space\/apps/);
+  const sitemap=await serve(new Request(root+'/sitemap.xml'),db,null);assert.equal(sitemap.status,200);const xml=await sitemap.text();assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match=>match[1]).sort(),['/','/courses','/about','/practice','/pricing'].flatMap(path=>['ar','en'].map(lang=>root+path+'?lang='+lang)).sort());assert.match(xml,/xhtml:link/);assert.doesNotMatch(xml,/harrab-cloud\.space\/apps/);
   for(const name of ['ecosystem.css','academy-redesign.css','academy-brand-motion.css','academy-brand-motion.js','practice.js','theme.js','academy-icon.svg']){
    const result=await serve(new Request(root+'/'+name),noDB,null);assert.equal(result.status,200);assert.ok((await result.text()).length>100);
   }
