@@ -31,6 +31,8 @@ CREATE TABLE v2_payment_orders (
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(uid,request_revision),
  UNIQUE(id,uid),
+ UNIQUE(id,uid,request_revision),
+ UNIQUE(id,product,method,environment,amount_minor,currency,quote_digest),
  CHECK(method<>'paypal' OR currency IN ('USD','EUR')),
  CHECK(base_minor+tax_minor=amount_minor),
  CHECK(CASE WHEN tax_inclusive THEN plan_amount_minor=amount_minor ELSE plan_amount_minor=base_minor END)
@@ -47,7 +49,9 @@ CREATE TABLE v2_payment_receipts (
  quote_digest text NOT NULL CHECK(quote_digest ~ '^[a-f0-9]{64}$'),
  received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(broker_receipt_id),
- UNIQUE(method,environment,provider_transaction_id)
+ UNIQUE(method,environment,provider_transaction_id),
+ FOREIGN KEY(order_id,product,method,environment,amount_minor,currency,quote_digest)
+ REFERENCES v2_payment_orders(id,product,method,environment,amount_minor,currency,quote_digest) ON DELETE RESTRICT
 );
 CREATE TABLE v2_payment_fulfillments (
  order_id text PRIMARY KEY REFERENCES v2_payment_receipts(order_id) ON DELETE RESTRICT,
@@ -56,7 +60,8 @@ CREATE TABLE v2_payment_fulfillments (
  resulting_expiry bigint NOT NULL CHECK(resulting_expiry>0),
  fulfilled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(uid,request_revision),
- FOREIGN KEY(order_id,uid) REFERENCES v2_payment_orders(id,uid) ON DELETE RESTRICT
+ UNIQUE(order_id,uid),
+ FOREIGN KEY(order_id,uid,request_revision) REFERENCES v2_payment_orders(id,uid,request_revision) ON DELETE RESTRICT
 );
 -- Provenance: owner assignments keep the existing actor; broker grants do not
 -- impersonate an owner or student and must reference the exact student's order.
@@ -65,13 +70,13 @@ ALTER TABLE v2_student_assignments ADD COLUMN payment_order_id text;
 ALTER TABLE v2_student_assignments ADD CONSTRAINT v2_assignment_provenance
  CHECK((actor IS NOT NULL AND payment_order_id IS NULL) OR (actor IS NULL AND payment_order_id IS NOT NULL));
 ALTER TABLE v2_student_assignments ADD CONSTRAINT v2_assignment_payment_student
- FOREIGN KEY(payment_order_id,uid) REFERENCES v2_payment_orders(id,uid) ON DELETE RESTRICT;
+ FOREIGN KEY(payment_order_id,uid) REFERENCES v2_payment_fulfillments(order_id,uid) ON DELETE RESTRICT;
 ALTER TABLE v2_subscription_requests ALTER COLUMN actor DROP NOT NULL;
 ALTER TABLE v2_subscription_requests ADD COLUMN payment_order_id text;
 ALTER TABLE v2_subscription_requests ADD CONSTRAINT v2_request_provenance
  CHECK((actor IS NOT NULL AND payment_order_id IS NULL) OR (actor IS NULL AND payment_order_id IS NOT NULL AND state='approved'));
 ALTER TABLE v2_subscription_requests ADD CONSTRAINT v2_request_payment_student
- FOREIGN KEY(payment_order_id,uid) REFERENCES v2_payment_orders(id,uid) ON DELETE RESTRICT;
+ FOREIGN KEY(payment_order_id,uid) REFERENCES v2_payment_fulfillments(order_id,uid) ON DELETE RESTRICT;
 
 -- Ledger evidence is append-only. Future cancellation/refund is a separate event,
 -- not an overwrite or a fabricated receipt.
