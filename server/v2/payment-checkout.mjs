@@ -1,0 +1,107 @@
+import {DraftPolicyError} from './draft-policy.mjs';
+import {lockOwner} from './activation.mjs';
+import {verifyOwnerStepUp,withOwnerStepUp} from './owner-step-up.mjs';
+import {academyPaymentSettlementAdapter,prepareAcademyPaymentOrder,academyQuoteDigest} from './payments.mjs';
+import {brokerConfig,createAcademyBrokerClient,normalizeAcademyProof} from './payment-broker.mjs';
+const fail=(code,status=409)=>{throw new DraftPolicyError(code,status)};
+const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const uidOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,90}$/.test(x);
+const orderOK=x=>typeof x==='string'&&/^academy-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x.replace(/^(.{23})-/,'$1-'));// validated separately by broker transport
+const policy=tx=>tx.prepare('SELECT enabled,automatic_fulfillment,environment,tax_rate_basis_points,tax_inclusive,revision FROM v2_payment_policy WHERE singleton FOR SHARE').first();
+function policyView(p,available){if(!p)fail('PAYMENT_POLICY_UNAVAILABLE',503);return {enabled:p.enabled===true,automaticFulfillment:p.automatic_fulfillment===true,environment:p.environment,taxRateBasisPoints:Number(p.tax_rate_basis_points),taxInclusive:p.tax_inclusive===true,revision:Number(p.revision),brokerAvailable:available===true};}
+export async function ownerPaymentSettings(db,owner,input=null){
+ return (input?withOwnerStepUp(owner,run):run());
+ function run(){return db.withTransaction(async tx=>{
+  await lockOwner(tx,owner);
+  if(!input)return policyView(await policy(tx),!!brokerConfig());
+  const keys=['revision','enabled','automaticFulfillment','environment','taxRateBasisPoints','taxInclusive','password','code','reason'];
+  if(!exact(input,keys)||typeof input.enabled!=='boolean'||typeof input.automaticFulfillment!=='boolean'||!['sandbox','live'].includes(input.environment)||typeof input.taxInclusive!=='boolean'||!Number.isSafeInteger(input.taxRateBasisPoints)||input.taxRateBasisPoints<0||input.taxRateBasisPoints>10000||!Number.isSafeInteger(input.revision)||input.revision<0||input.revision>=Number.MAX_SAFE_INTEGER||typeof input.reason!=='string'||input.reason.trim().length<3||input.reason.length>240||input.automaticFulfillment&&(!input.enabled||input.environment!=='live')||input.enabled&&input.environment==='live'&&!input.automaticFulfillment)fail('PAYMENT_POLICY_INVALID',400);
+  if(input.enabled&&!brokerConfig())fail('PAYMENT_BROKER_UNAVAILABLE',503);
+  const curr=await tx.prepare('SELECT revision FROM v2_payment_policy WHERE singleton FOR UPDATE').first();
+  if(Number(curr?.revision)!==input.revision)fail('PAYMENT_POLICY_STALE');
+  await verifyOwnerStepUp(tx,owner,input.password,input.code);
+  const next=input.revision+1;
+  const changed=await tx.prepare('UPDATE v2_payment_policy SET enabled=?,automatic_fulfillment=?,environment=?,tax_rate_basis_points=?,tax_inclusive=?,revision=? WHERE singleton AND revision=? RETURNING revision').bind(input.enabled,input.automaticFulfillment,input.environment,input.taxRateBasisPoints,input.taxInclusive,next,input.revision).first();
+  if(Number(changed?.revision)!==next)fail('PAYMENT_POLICY_STALE');
+  await tx.prepare('INSERT INTO v2_payment_policy_audit(revision,actor,enabled,automatic_fulfillment,environment,tax_rate_basis_points,tax_inclusive,reason) VALUES(?,?,?,?,?,?,?,?)').bind(next,owner,input.enabled,input.automaticFulfillment,input.environment,input.taxRateBasisPoints,input.taxInclusive,input.reason.trim()).run();
+  return policyView(await policy(tx),!!brokerConfig());
+ })}
+}
+function quote(row){
+ if(!row)fail('PAYMENT_ORDER_UNKNOWN',404);
+ const q={id:row.id,product:row.product,uid:row.uid,requestRevision:Number(row.request_revision),releaseId:row.release_id,planId:row.plan_id,planRevision:Number(row.plan_revision),planAmountMinor:Number(row.plan_amount_minor),baseMinor:Number(row.base_minor),taxMinor:Number(row.tax_minor),amountMinor:Number(row.amount_minor),taxInclusive:row.tax_inclusive,taxRateBasisPoints:Number(row.tax_rate_basis_points),currency:row.currency,durationDays:Number(row.duration_days),method:row.method,environment:row.environment};
+ if(academyQuoteDigest(q)!==row.quote_digest)fail('PAYMENT_QUOTE_INTEGRITY');return {...q,quoteDigest:row.quote_digest};
+}
+function ownOrder(db,uid,id,lock=false){return db.prepare('SELECT * FROM v2_payment_orders WHERE id=? AND uid=?'+(lock?' FOR UPDATE':'')).bind(id,uid).first();}
+function ownLink(db,id){return db.prepare('SELECT broker_order_id FROM v2_payment_broker_links WHERE order_id=?').bind(id).first()}
+async function bindBroker(db,uid,q,brokerId){
+ return db.withTransaction(async tx=>{
+  const current=quote(await ownOrder(tx,uid,q.id,true));
+  if(current.quoteDigest!==q.quoteDigest)fail('PAYMENT_QUOTE_INTEGRITY');
+  const previous=await ownLink(tx,q.id);
+  if(previous){if(previous.broker_order_id!==brokerId)fail('PAYMENT_BROKER_ORDER_MISMATCH');return;}
+  const row=await tx.prepare('INSERT INTO v2_payment_broker_links(order_id,broker_order_id) VALUES(?,?) ON CONFLICT DO NOTHING RETURNING order_id').bind(q.id,brokerId).first();
+  if(row?.order_id!==q.id)fail('PAYMENT_BROKER_ORDER_CONFLICT');
+ });
+}
+async function closeAcademyOrder(db,uid,q,bid){
+ return db.withTransaction(async tx=>{
+  const user=await tx.prepare('SELECT id FROM users WHERE id=? FOR UPDATE').bind(uid).first();
+  if(!user)fail('PAYMENT_STUDENT_UNAVAILABLE',403);
+  const req=await tx.prepare('SELECT revision,state FROM v2_subscription_requests WHERE uid=? FOR UPDATE').bind(uid).first();
+  const actual=quote(await ownOrder(tx,uid,q.id,true));
+  const link=await ownLink(tx,q.id);
+  if(actual.quoteDigest!==q.quoteDigest||link?.broker_order_id!==bid)fail('PAYMENT_BROKER_ORDER_MISMATCH');
+  if(await tx.prepare('SELECT order_id FROM v2_payment_receipts WHERE order_id=?').bind(q.id).first())fail('PAYMENT_REVIEW_REQUIRED');
+  if(await tx.prepare('SELECT order_id FROM v2_payment_closures WHERE order_id=?').bind(q.id).first())return;
+  if(req?.state!=='pending'||Number(req.revision)!==q.requestRevision)fail('PAYMENT_REQUEST_STALE');
+  await tx.prepare("INSERT INTO v2_payment_closures(order_id,broker_order_id,state) VALUES(?,?,'cancelled')").bind(q.id,bid).run();
+  await tx.prepare("UPDATE v2_subscription_requests SET state='cancelled',revision=revision+1,actor=?,payment_order_id=NULL,reason='Verified broker cancellation',updated_at=clock_timestamp() WHERE uid=? AND revision=?").bind(uid,uid,q.requestRevision).run();
+ });
+}
+export async function studentPayments(db,uid){
+ if(!uidOK(uid))fail('PAYMENT_STUDENT_UNAVAILABLE',403);
+ const p=policyView(await policy(db),!!brokerConfig());
+ const {results}=await db.prepare('SELECT o.*,r.order_id AS received,f.resulting_expiry,c.state AS closed FROM v2_payment_orders o LEFT JOIN v2_payment_receipts r ON r.order_id=o.id LEFT JOIN v2_payment_fulfillments f ON f.order_id=o.id LEFT JOIN v2_payment_closures c ON c.order_id=o.id WHERE o.uid=? ORDER BY o.created_at DESC,o.id LIMIT 20').bind(uid).all();
+ return {enabled:p.enabled&&p.brokerAvailable,environment:p.environment,orders:results.map(r=>({id:r.id,method:r.method,currency:r.currency,amountMinor:Number(r.amount_minor),requestRevision:Number(r.request_revision),status:r.closed==='cancelled'?'cancelled':r.resulting_expiry?'fulfilled':r.received?'receipt_verified':'awaiting_payment',expires:Number(r.resulting_expiry||0),createdAt:new Date(r.created_at).toISOString()}))};
+}
+const localActions=new Set(['options','start','status','confirm','cancel','proof','invoice','refund-status']);
+/** Invoked only by Academy's authenticated routes. uid is session-derived; browser values never define a quote. */
+export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.floor(Date.now()/1000)}={}){
+ if(!uidOK(uid)||!input||!localActions.has(input.action))fail('PAYMENT_ACTION_INVALID',400);
+ broker=broker??createAcademyBrokerClient();
+ const action=input.action;let q;
+ if(action==='options'&&Object.hasOwn(input,'requestRevision')){
+  if(!exact(input,['action','requestRevision','method']))fail('PAYMENT_ACTION_INVALID',400);
+  q=await prepareAcademyPaymentOrder(db,uid,{requestRevision:input.requestRevision,method:input.method},now);
+ }else{
+  const keys=['action','orderId',...(action==='start'&&input.bankAccountId!==undefined?['bankAccountId']:[]),...(action==='proof'?['proof']:[])];
+  if(!exact(input,keys)||!orderOK(input.orderId))fail('PAYMENT_ACTION_INVALID',400);
+  q=quote(await ownOrder(db,uid,input.orderId));
+ }
+ if(action==='start'&&(q.method==='bank_transfer'?!input.bankAccountId:input.bankAccountId!==undefined))fail('PAYMENT_BANK_ACCOUNT_REQUIRED',400);
+ if(action==='proof'){if(q.method!=='bank_transfer')fail('PAYMENT_PROOF_INVALID',400);normalizeAcademyProof(input.proof);}
+ const p=await policy(db),closed=await db.prepare('SELECT order_id FROM v2_payment_closures WHERE order_id=?').bind(q.id).first();
+ if(['options','start','confirm','proof'].includes(action)&&(p?.enabled!==true||p.environment!==q.environment||closed))fail('PAYMENT_DISABLED',503);
+ const known=await ownLink(db,q.id);
+ const request={action,quote:q,...(known?{orderId:known.broker_order_id}:{}),...(input.bankAccountId!==undefined?{bankAccountId:input.bankAccountId}:{}),...(action==='proof'?{proof:input.proof}:{})};
+ const result=await broker(request);
+ // The real broker transport authenticated the exact response and request nonce.
+ // A test-only dependency can inject a synthetic broker; never exposed on a route.
+ if(result.quoteDigest!==q.quoteDigest)fail('PAYMENT_BROKER_ORDER_MISMATCH');
+ await bindBroker(db,uid,q,result.orderId);
+ let grant=null;
+ if(['paid','fulfilled'].includes(result.state)&&result.receipt){
+  const accept=academyPaymentSettlementAdapter(db,async()=>result.receipt);grant=await accept(null);
+ }
+ if(result.state==='cancelled'){
+  if(result.receipt)fail('PAYMENT_REVIEW_REQUIRED');
+  await closeAcademyOrder(db,uid,q,result.orderId);
+ }
+ // No raw receipt, broker-order identifier or credential is sent to the browser.
+ const state=['paid','fulfilled'].includes(result.state)?grant?.fulfilled?'fulfilled':grant?.receiptAccepted?'receipt_verified':'review':result.state;
+ return {orderId:q.id,state,method:q.method,currency:q.currency,amountMinor:q.amountMinor,baseMinor:q.baseMinor,taxMinor:q.taxMinor,taxInclusive:q.taxInclusive,
+  ...(result.approvalUrl?{approvalUrl:result.approvalUrl}:{}),...(result.methods?{methods:result.methods}:{}),...(result.bankDetails?{bankDetails:result.bankDetails}:{}),...(result.transferReference?{transferReference:result.transferReference}:{}),...(grant?{accessGranted:grant.fulfilled,expires:grant.expires??null}:{}),
+  ...(action==='invoice'&&result.invoice?{invoice:result.invoice}:{})};
+}
