@@ -5,10 +5,20 @@ CREATE TABLE v2_payment_policy (
  automatic_fulfillment boolean NOT NULL DEFAULT false,
  tax_rate_basis_points integer NOT NULL DEFAULT 0 CHECK(tax_rate_basis_points BETWEEN 0 AND 10000),
  tax_inclusive boolean NOT NULL DEFAULT true,
+ revision bigint NOT NULL DEFAULT 0 CHECK(revision>=0),
  environment text NOT NULL DEFAULT 'sandbox' CHECK(environment IN ('sandbox','live')),
  CHECK(NOT automatic_fulfillment OR (enabled AND environment='live'))
 );
 INSERT INTO v2_payment_policy(singleton) VALUES(true);
+CREATE TABLE v2_payment_policy_audit (
+ revision bigint PRIMARY KEY CHECK(revision>0),
+ actor text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+ enabled boolean NOT NULL, automatic_fulfillment boolean NOT NULL,
+ environment text NOT NULL CHECK(environment IN ('sandbox','live')),
+ tax_rate_basis_points integer NOT NULL CHECK(tax_rate_basis_points BETWEEN 0 AND 10000), tax_inclusive boolean NOT NULL,
+ reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 3 AND 240),
+ changed_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE v2_payment_orders (
  id text PRIMARY KEY CHECK(id ~ '^academy-[a-f0-9-]{36}$'),
  product text NOT NULL CHECK(product='academy-membership-v1'),
@@ -36,6 +46,17 @@ CREATE TABLE v2_payment_orders (
  CHECK(method<>'paypal' OR currency IN ('USD','EUR')),
  CHECK(base_minor+tax_minor=amount_minor),
  CHECK(CASE WHEN tax_inclusive THEN plan_amount_minor=amount_minor ELSE plan_amount_minor=base_minor END)
+);
+CREATE TABLE v2_payment_broker_links (
+ order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
+ broker_order_id uuid NOT NULL UNIQUE,
+ linked_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE v2_payment_closures (
+ order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
+ broker_order_id uuid NOT NULL REFERENCES v2_payment_broker_links(broker_order_id) ON DELETE RESTRICT,
+ state text NOT NULL CHECK(state='cancelled'),
+ closed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE TABLE v2_payment_receipts (
  order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
@@ -85,6 +106,9 @@ BEGIN
  RAISE EXCEPTION 'Academy payment evidence is immutable' USING ERRCODE='55000';
 END;
 $$;
+CREATE TRIGGER v2_payment_policy_audit_immutable BEFORE UPDATE OR DELETE ON v2_payment_policy_audit FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
+CREATE TRIGGER v2_payment_link_immutable BEFORE UPDATE OR DELETE ON v2_payment_broker_links FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
+CREATE TRIGGER v2_payment_closure_immutable BEFORE UPDATE OR DELETE ON v2_payment_closures FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
 CREATE TRIGGER v2_payment_order_immutable BEFORE UPDATE OR DELETE ON v2_payment_orders FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
 CREATE TRIGGER v2_payment_receipt_immutable BEFORE UPDATE OR DELETE ON v2_payment_receipts FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
 CREATE TRIGGER v2_payment_fulfillment_immutable BEFORE UPDATE OR DELETE ON v2_payment_fulfillments FOR EACH ROW EXECUTE FUNCTION v2_payment_immutable();
