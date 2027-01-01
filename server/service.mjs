@@ -24,6 +24,8 @@ import {brandMotionCSS,brandMotionScript} from './brand-motion.mjs';
 import {renderSupport,supportScript} from './v2/support-ui.mjs'
 import {activationReview,contentScheduleView,contentSchedulePreview,scheduleContentRelease,cancelContentSchedule,executeDueContentSchedule} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
+import {studentPayments,ownerPaymentSettings,academyCheckoutAction} from './v2/payment-checkout.mjs'
+import {renderStudentPayments,renderOwnerPaymentSettings,renderAcademyInvoice,academyPaymentScript} from './v2/payment-ui.mjs'
 import {renderActivation,renderSubscription,renderOwnerSubscriptions,renderStudentControls,releaseControlScript} from './v2/release-control-ui.mjs'
 import {ownNotes,saveStudyGoal,referenceAccess,scopedReferenceMark,studyToolsAccess,certificateState,issueActiveCertificate} from './v2/study-tools.mjs'
 import {renderStudyHub,renderReferenceLibrary,renderCertificatePage,renderLearningAchievements,studyHubScript} from './v2/study-tools-ui.mjs'
@@ -256,6 +258,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='academy-studio-operations.js')return send(studioOperationsScript,'text/javascript')
  if(path==='academy-v2-support.js')return send(supportScript,'text/javascript')
  if(path==='academy-v2-release-control.js')return send(releaseControlScript,'text/javascript')
+ if(path==='academy-v2-payments.js')return send(academyPaymentScript,'text/javascript')
  if(path==='academy-v2-drafts.js')return send(draftEditorScript,'text/javascript')
  if(path==='academy-v2-plans.js')return send(commercialEditorScript,'text/javascript')
  if(path==='academy-v2-enrollment.js')return send(enrollmentReviewScript,'text/javascript')
@@ -337,7 +340,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  }
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates','study/calendar'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/payments','account/payment-invoice','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates','study/calendar'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  verifiedOwner=admin
@@ -377,7 +380,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  let body={}
  if(post){
  if(req.headers.get('origin')!==url.origin||req.headers.get('content-type')!=='application/json')fail('طلب غير مسموح',403)
- const s=await req.text();if(s.length>(path==='api/product/ide-workspace'?200000:50000))fail('النص طويل جدًا')
+ const s=await req.text();if(s.length>(path==='api/v2/payments/proof'?1500000:path==='api/product/ide-workspace'?200000:50000))fail('النص طويل جدًا')
  try{body=JSON.parse(s)}catch{fail('طلب غير صالح')}
  if(!body||typeof body!=='object'||Array.isArray(body))fail('بيانات غير صالحة')
  }
@@ -420,11 +423,29 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
   return send(head+'<title>Academy | '+(locale==='en'?'My developer profile':'ملفي المهني')+'</title><link rel="stylesheet" href="/academy-career.css"></head><body>'+nav(true)+'<main class="wrap portal">'+renderPrivateCareer(profile,learning,locale)+'</main><script defer src="/academy-career.js"></script></body></html>');
  }
- const controlPage=(title,html)=>send((locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top)+'<title>'+esc(title)+' | Academy Harrab</title></head><body>'+nav(true)+'<main class="wrap portal">'+html+'</main><script src="/academy-v2-release-control.js" defer></script>'+ecosystemFooter(locale)+'</body></html>');
+ const controlPage=(title,html)=>send((locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top)+'<title>'+esc(title)+' | Academy Harrab</title></head><body>'+nav(true)+'<main class="wrap portal">'+html+'</main><script src="/academy-v2-release-control.js" defer></script><script src="/academy-v2-payments.js" defer></script>'+ecosystemFooter(locale)+'</body></html>');
  if(path==='api/admin/v2/student-controls'){
   if(!admin||user.blocked)fail('للإدارة فقط',403);
   if(url.searchParams.getAll('uid').length!==1||[...url.searchParams.keys()].some(k=>k!=='uid'))fail('طلب غير صالح',400);
   try{const v=await ownerStudentControls(db,id,url.searchParams.get('uid'),post?body:null,now);return post?json({success:true,data:v}):json(v)}catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ if(path==='admin/v2/payments'||path==='api/admin/v2/payments'){
+  if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
+  if(post&&path!=='api/admin/v2/payments')fail('طريقة غير مقبولة',405);
+  try{const v=await ownerPaymentSettings(db,id,post?body:null);return post?json({success:true,data:v}):path.startsWith('api/')?json(v):controlPage('Payments',renderOwnerPaymentSettings(v,locale));}
+  catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
+ }
+ if(['api/v2/payments','api/v2/payments/proof','account/payment-invoice'].includes(path)){
+  if(admin||runtime?.enabled!==true)fail('PAYMENT_RUNTIME_UNAVAILABLE',503);
+  try{
+   if(path==='account/payment-invoice'){
+    if(post||url.searchParams.getAll('orderId').length!==1||[...url.searchParams.keys()].some(k=>!['orderId','lang'].includes(k)))fail('PAYMENT_ORDER_INVALID',400);
+    const v=await academyCheckoutAction(db,id,{action:'invoice',orderId:url.searchParams.get('orderId')},{now});
+    return controlPage('Academy invoice',renderAcademyInvoice(v.invoice,locale));
+   }
+   if(!post||url.searchParams.size!==0||(path==='api/v2/payments/proof')!==(body.action==='proof'))fail('PAYMENT_ACTION_INVALID',400);
+   const v=await academyCheckoutAction(db,id,body,{now});return json({success:true,data:v});
+  }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(['admin/v2/activation','api/admin/v2/activation','admin/v2/subscriptions','api/admin/v2/subscriptions'].includes(path)){
   if(!admin||user.blocked)fail('للإدارة فقط',403);
@@ -443,7 +464,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   try{
    if(post&&path==='account')fail('طريقة غير مقبولة',405);
    const v=post?await requestSubscription(db,id,body,now):await subscriptionState(db,id,now);
-   return post?json({success:true,data:v}):path.startsWith('api/')?json(v):controlPage('My membership',renderSubscription(v,locale));
+   if(post)return json({success:true,data:v});if(path.startsWith('api/'))return json(v);
+   const payments=await studentPayments(db,id);
+   return controlPage('My membership',renderSubscription({...v,payments},locale)+renderStudentPayments(v,payments,locale));
   }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(path==='api/v2/subscription')fail('SUBSCRIPTION_RUNTIME_UNAVAILABLE',503);
