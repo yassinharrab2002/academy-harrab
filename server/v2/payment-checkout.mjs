@@ -90,9 +90,10 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
  // A test-only dependency can inject a synthetic broker; never exposed on a route.
  if(result.quoteDigest!==q.quoteDigest||typeof result.orderId!=='string'||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(result.orderId))fail('PAYMENT_BROKER_ORDER_MISMATCH');
  await bindBroker(db,uid,q,result.orderId);
- let grant=null;
+ let grant=null,brokerAcknowledged=false;
  if(['paid','fulfilled'].includes(result.state)&&result.receipt){
   const accept=academyPaymentSettlementAdapter(db,async()=>result.receipt);grant=await accept(null);
+  if(grant.fulfilled){try{const ack=await broker({action:'ack',quote:q,orderId:result.orderId});brokerAcknowledged=ack.state==='fulfilled';}catch{/* local entitlement and verified receipt remain authoritative; next verified status retries acknowledgement */}}
  }
  if(result.state==='cancelled'){
   if(result.receipt)fail('PAYMENT_REVIEW_REQUIRED');
@@ -101,6 +102,6 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
  // No raw receipt, broker-order identifier or credential is sent to the browser.
  const state=['paid','fulfilled'].includes(result.state)?grant?.fulfilled?'fulfilled':grant?.receiptAccepted?'receipt_verified':'review':result.state;
  return {orderId:q.id,state,method:q.method,currency:q.currency,amountMinor:q.amountMinor,baseMinor:q.baseMinor,taxMinor:q.taxMinor,taxInclusive:q.taxInclusive,
-  ...(result.approvalUrl?{approvalUrl:result.approvalUrl}:{}),...(result.methods?{methods:result.methods}:{}),...(result.bankDetails?{bankDetails:result.bankDetails}:{}),...(result.transferReference?{transferReference:result.transferReference}:{}),...(grant?{accessGranted:grant.fulfilled,expires:grant.expires??null}:{}),
+  ...(result.approvalUrl?{approvalUrl:result.approvalUrl}:{}),...(result.methods?{methods:result.methods}:{}),...(result.bankDetails?{bankDetails:result.bankDetails}:{}),...(result.transferReference?{transferReference:result.transferReference}:{}),...(grant?{accessGranted:grant.fulfilled,brokerAcknowledged,expires:grant.expires??null}:{}),
   ...(action==='invoice'&&result.invoice?{invoice:result.invoice}:{})};
 }
