@@ -114,18 +114,43 @@ echo ACADEMY_TEST_POSTGRES_TCP_READY
 step=postgres-role
 docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U academy_ci_admin -d postgres <"$tmp/role.sql" >/dev/null
 echo ACADEMY_TEST_POSTGRES_ROLE_READY
+# Generate a short-lived synthetic TLS fixture on the host. Mount only the
+# public CA, leaf certificate and disposable leaf key into the V2 test container.
+# No production image dependency, credentials, or private CA key are copied.
+step=broker-tls-fixture
+mkdir -m 0700 "$tmp/broker-tls-build"
+mkdir -m 0755 "$tmp/broker-tls-fixture"
+(
+ cd "$tmp/broker-tls-build"
+ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Academy synthetic CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -addext 'subjectKeyIdentifier=hash' -keyout ca.key -out ca.crt >/dev/null 2>&1
+ openssl req -new -newkey rsa:2048 -nodes -subj '/CN=harrab-commerce.internal' -keyout server.key -out server.csr >/dev/null 2>&1
+ cat > ext <<'TLS'
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+subjectAltName=DNS:harrab-commerce.internal
+TLS
+ openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 1 -extfile ext -out server.crt >/dev/null 2>&1
+ openssl verify -x509_strict -purpose sslserver -CAfile ca.crt server.crt >/dev/null
+ install -m 0444 ca.crt server.crt server.key "$tmp/broker-tls-fixture/"
+)
+echo ACADEMY_PRIVATE_BROKER_TEST_CERT_READY
 run(){
  label=$1;shift
  step="test-$label-$1"
  echo "ACADEMY_ACCEPTANCE_RUNNING=$label $1"
- docker run --rm --network "$network" --env-file "$tmp/$label.env" --memory 1100m --memory-swap 1400m --cpus 1 --mount "type=bind,src=$src/tests,dst=/app/tests,readonly" --entrypoint node "$image" "$@"
+ local -a extra=()
+ if [[ "${ACADEMY_MOUNT_BROKER_TLS_FIXTURE:-0}" == 1 ]]; then extra+=(--mount "type=bind,src=$tmp/broker-tls-fixture,dst=/run/academy-broker-tls-fixture,readonly"); fi
+ docker run --rm --network "$network" --env-file "$tmp/$label.env" --memory 1100m --memory-swap 1400m --cpus 1 --mount "type=bind,src=$src/tests,dst=/app/tests,readonly" "${extra[@]}" --entrypoint node "$image" "$@"
 }
 run legacy --test tests/academy-redesign.test.mjs tests/ecosystem-ui.test.mjs tests/brand-motion.test.mjs tests/workspace-redesign.test.mjs tests/studio-v3.test.mjs tests/product-p01.test.mjs tests/product-p02.test.mjs tests/product-p03.test.mjs tests/product-ide-storage.test.mjs tests/product-p04.test.mjs tests/product-p05.test.mjs tests/public-seo.test.mjs
 echo ACADEMY_WORKSPACE_UI_REGRESSION_OK
 v2tests=()
 for t in "$src"/tests/v2-*.test.mjs; do v2tests+=("tests/${t##*/}"); done
 test "${#v2tests[@]}" -ge 20
-run legacy --test "${v2tests[@]}"
+ACADEMY_MOUNT_BROKER_TLS_FIXTURE=1 run legacy --test "${v2tests[@]}"
 echo ACADEMY_V2_POLICY_REGRESSION_OK
 run legacy tests/test-academy.mjs
 echo ACADEMY_REAL_ENCRYPTED_CURRICULUM_TESTS_OK

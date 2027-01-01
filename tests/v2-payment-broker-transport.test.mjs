@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,writeFileSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir,networkInterfaces} from 'node:os';
 import {join} from 'node:path';
 import https from 'node:https';
@@ -21,15 +21,19 @@ test('private transport requires a complete private destination and bounded root
 test('actual private HTTPS verifies the dedicated CA, hostname, byte length and signed response',async()=>{
  const privateIP=Object.values(networkInterfaces()).flat().find(x=>x?.family==='IPv4'&&!x.internal&&(/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(x.address)))?.address;
  assert.ok(privateIP,'Isolated network requires a private IPv4 fixture');
- const dir=mkdtempSync(join(tmpdir(),'academy-broker-transport-'));
+ const fixture='/run/academy-broker-tls-fixture';
+ const mounted=existsSync(fixture);
+ const dir=mounted?fixture:mkdtempSync(join(tmpdir(),'academy-broker-transport-'));
  let server;
  const o=(...args)=>execFileSync('openssl',args,{cwd:dir,stdio:'ignore'});
  try{
+  if(!mounted){
   o('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=Academy synthetic CA','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign','-addext','subjectKeyIdentifier=hash','-keyout','ca.key','-out','ca.crt');
   o('req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=harrab-commerce.internal','-keyout','server.key','-out','server.csr');
   writeFileSync(join(dir,'ext'),'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\nsubjectAltName=DNS:harrab-commerce.internal\n');
   o('x509','-req','-in','server.csr','-CA','ca.crt','-CAkey','ca.key','-CAcreateserial','-days','1','-extfile','ext','-out','server.crt');
   o('verify','-x509_strict','-purpose','sslserver','-CAfile','ca.crt','server.crt');
+  }
   let admitted=0;
   server=https.createServer({key:readFileSync(join(dir,'server.key')),cert:readFileSync(join(dir,'server.crt'))},(req,res)=>{
    let body='';req.setEncoding('utf8');req.on('data',x=>body+=x);req.on('end',()=>{
@@ -59,6 +63,6 @@ test('actual private HTTPS verifies the dedicated CA, hostname, byte length and 
   assert.equal(brokerConfig({...env,ACADEMY_COMMERCE_BROKER_CONNECT_IP:'127.0.0.1'}),null);
  }finally{
   if(server)await new Promise(resolve=>server.close(resolve));
-  rmSync(dir,{recursive:true,force:true});
+  if(!mounted)rmSync(dir,{recursive:true,force:true});
  }
 });
