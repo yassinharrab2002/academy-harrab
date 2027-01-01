@@ -49,6 +49,10 @@ const copy = {
         ]
       }
     },
+    "/pricing": {
+      "ar": {"title":"خطط وأسعار الأكاديمية | Harrab Cloud Academy","desc":"راجع الخطط التعليمية المنشورة والمعتمدة وأسعار العضوية في الأكاديمية.","h1":"خطط وأسعار الأكاديمية","h2":["الخطط المتاحة"]},
+      "en": {"title":"Academy Plans and Pricing | Harrab Cloud Academy","desc":"Review published learning plans and owner-managed membership prices at Harrab Cloud Academy.","h1":"Academy plans and pricing","h2":["Available plans"]}
+    },
     "/practice": {
       "ar": {
         "title": "تمارين Python مجانية للمبتدئين | Harrab Cloud Academy",
