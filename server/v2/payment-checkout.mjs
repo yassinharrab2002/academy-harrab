@@ -59,11 +59,12 @@ async function closeAcademyOrder(db,uid,q,bid){
   await tx.prepare("UPDATE v2_subscription_requests SET state='cancelled',revision=revision+1,actor=?,payment_order_id=NULL,reason='Verified broker cancellation',updated_at=clock_timestamp() WHERE uid=? AND revision=?").bind(uid,uid,q.requestRevision).run();
  });
 }
+export async function publicPaymentPricing(db){const p=policyView(await policy(db),!!brokerConfig());return p.enabled&&p.automaticFulfillment&&p.environment==='live'&&p.brokerAvailable?{available:true,taxRateBasisPoints:p.taxRateBasisPoints,taxInclusive:p.taxInclusive}:{available:false};}
 export async function studentPayments(db,uid){
  if(!uidOK(uid))fail('PAYMENT_STUDENT_UNAVAILABLE',403);
  const p=policyView(await policy(db),!!brokerConfig());
  const {results}=await db.prepare('SELECT o.*,r.order_id AS received,f.resulting_expiry,c.state AS closed FROM v2_payment_orders o LEFT JOIN v2_payment_receipts r ON r.order_id=o.id LEFT JOIN v2_payment_fulfillments f ON f.order_id=o.id LEFT JOIN v2_payment_closures c ON c.order_id=o.id WHERE o.uid=? ORDER BY o.created_at DESC,o.id LIMIT 20').bind(uid).all();
- return {enabled:p.enabled&&p.brokerAvailable,environment:p.environment,orders:results.map(r=>({id:r.id,method:r.method,currency:r.currency,amountMinor:Number(r.amount_minor),requestRevision:Number(r.request_revision),status:r.closed==='cancelled'?'cancelled':r.resulting_expiry?'fulfilled':r.received?'receipt_verified':'awaiting_payment',expires:Number(r.resulting_expiry||0),createdAt:new Date(r.created_at).toISOString()}))};
+ return {enabled:p.enabled&&p.brokerAvailable,environment:p.environment,taxRateBasisPoints:p.taxRateBasisPoints,taxInclusive:p.taxInclusive,orders:results.map(r=>({id:r.id,method:r.method,currency:r.currency,amountMinor:Number(r.amount_minor),requestRevision:Number(r.request_revision),status:r.closed==='cancelled'?'cancelled':r.resulting_expiry?'fulfilled':r.received?'receipt_verified':'awaiting_payment',expires:Number(r.resulting_expiry||0),createdAt:new Date(r.created_at).toISOString()}))};
 }
 const localActions=new Set(['options','start','status','confirm','cancel','proof','invoice','refund-status']);
 /** Invoked only by Academy's authenticated routes. uid is session-derived; browser values never define a quote. */
@@ -99,6 +100,7 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
   if(result.receipt)fail('PAYMENT_REVIEW_REQUIRED');
   await closeAcademyOrder(db,uid,q,result.orderId);
  }
+ if(action==='invoice'&&result.invoice?.status==='paid'&&!await db.prepare('SELECT order_id FROM v2_payment_receipts WHERE order_id=?').bind(q.id).first())fail('PAYMENT_REVIEW_REQUIRED');
  // No raw receipt, broker-order identifier or credential is sent to the browser.
  const state=['paid','fulfilled'].includes(result.state)?grant?.fulfilled?'fulfilled':grant?.receiptAccepted?'receipt_verified':'review':result.state;
  return {orderId:q.id,state,method:q.method,currency:q.currency,amountMinor:q.amountMinor,baseMinor:q.baseMinor,taxMinor:q.taxMinor,taxInclusive:q.taxInclusive,
