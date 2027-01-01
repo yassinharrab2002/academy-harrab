@@ -100,6 +100,7 @@ function validateStoredReceipt(q,row,r){
 export async function fulfillAcceptedAcademyPayment(db,oid,now=Math.floor(Date.now()/1000)){
  if(!orderId(oid)||!integer(now,1,2147483647))fail('PAYMENT_ORDER_INVALID',400);
  return db.withTransaction(async tx=>{
+  if(await tx.prepare('SELECT order_id FROM v2_payment_refunds WHERE order_id=? AND full=true').bind(oid).first())fail('PAYMENT_ALREADY_REFUNDED');
   const existing=await fulfillment(tx,oid);if(existing)return fulfilledView(oid,existing);
   const runtime=await lockedRuntime(tx),policy=await readPolicy(tx);
   if(policy?.enabled!==true||policy.automatic_fulfillment!==true||policy.environment!=='live'||runtime.engine.settings.availability!=='available')fail('PAYMENT_FULFILLMENT_DISABLED',503);
@@ -108,6 +109,7 @@ export async function fulfillAcceptedAcademyPayment(db,oid,now=Math.floor(Date.n
   const candidate=await tx.prepare('SELECT uid FROM v2_payment_orders WHERE id=?').bind(oid).first();
   if(!candidate)fail('PAYMENT_ORDER_UNKNOWN',404);
   const u=await student(tx,candidate.uid),req=await request(tx,u.id),row=await order(tx,oid);
+  if(await tx.prepare('SELECT order_id FROM v2_payment_refunds WHERE order_id=? AND full=true').bind(oid).first())fail('PAYMENT_ALREADY_REFUNDED');
   const repeat=await fulfillment(tx,oid);if(repeat)return fulfilledView(oid,repeat);
   const q=quoteFromRow(row);
   const receipt=await tx.prepare('SELECT * FROM v2_payment_receipts WHERE order_id=?').bind(oid).first();
@@ -117,7 +119,8 @@ export async function fulfillAcceptedAcademyPayment(db,oid,now=Math.floor(Date.n
   if(!p||Number(p.revision)!==q.planRevision||Number(p.price_minor)!==q.planAmountMinor||p.currency!==q.currency||Number(p.duration_days)!==q.durationDays)fail('PAYMENT_FULFILLMENT_STALE');
   const {account}=await runtimeAccount(tx,runtime.engine,u,now);
   const expiry=subscriptionExpiry(account,profileKeyFor(q.planId),q.durationDays,now);
-  const applied=await tx.prepare('INSERT INTO v2_payment_fulfillments(order_id,uid,request_revision,resulting_expiry) VALUES(?,?,?,?) RETURNING order_id').bind(oid,u.id,q.requestRevision,expiry).first();
+  const prior=await tx.prepare('SELECT uid,release_id,profile_key,mode,expires_at,actor,payment_order_id FROM v2_student_assignments WHERE uid=? FOR UPDATE').bind(u.id).first();
+  const applied=await tx.prepare('INSERT INTO v2_payment_fulfillments(order_id,uid,request_revision,resulting_expiry,prior_assignment) VALUES(?,?,?,?,?::jsonb) RETURNING order_id').bind(oid,u.id,q.requestRevision,expiry,prior===undefined||prior===null?null:JSON.stringify(prior)).first();
   if(applied?.order_id!==oid)fail('PAYMENT_FULFILLMENT_NOT_PERSISTED',503);
   await tx.prepare("INSERT INTO v2_student_assignments(uid,release_id,profile_key,mode,expires_at,actor,payment_order_id) VALUES(?,?,?,'native',?,NULL,?) ON CONFLICT(uid) DO UPDATE SET release_id=EXCLUDED.release_id,profile_key=EXCLUDED.profile_key,mode='native',expires_at=EXCLUDED.expires_at,actor=NULL,payment_order_id=EXCLUDED.payment_order_id").bind(u.id,q.releaseId,profileKeyFor(q.planId),expiry,oid).run();
   const updated=await tx.prepare("UPDATE v2_subscription_requests SET state='approved',revision=revision+1,actor=NULL,payment_order_id=?,reason='Verified broker settlement',updated_at=clock_timestamp() WHERE uid=? AND revision=? AND state='pending' RETURNING uid").bind(oid,u.id,q.requestRevision).first();
@@ -147,4 +150,48 @@ export function academyPaymentSettlementAdapter(db,verifySettlement){
   try{return await fulfillAcceptedAcademyPayment(db,r.orderId);}
   catch(e){if(e instanceof DraftPolicyError)return {orderId:r.orderId,receiptAccepted:true,fulfilled:false,reviewRequired:true,reason:e.message};throw e;}
  };
+}
+
+/** Called only for a signed broker status, never untrusted browser JSON.
+ * Record cumulative completed refund evidence independently of access review.
+ */
+export async function acceptVerifiedAcademyRefund(db,uid,oid,digest,evidence){
+ if(!id(uid)||!orderId(oid)||typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)||!evidence||!exact(evidence,Object.hasOwn(evidence,'reference')?['completedMinor','full','reference']:['completedMinor','full'])||typeof evidence.completedMinor!=='string'||!/^(0|[1-9][0-9]{0,9})$/.test(evidence.completedMinor)||typeof evidence.full!=='boolean'||Object.hasOwn(evidence,'reference')&&!externalId(evidence.reference))fail('PAYMENT_REFUND_INVALID',400);
+ const completed=Number(evidence.completedMinor);
+ const r=await db.withTransaction(async tx=>{
+  const row=await order(tx,oid);if(!row||row.uid!==uid||row.quote_digest!==digest)fail('PAYMENT_REFUND_MISMATCH');
+  const q=quoteFromRow(row);
+  if(!integer(completed,0,q.amountMinor)||evidence.full!==(completed===q.amountMinor))fail('PAYMENT_REFUND_MISMATCH');
+  if(completed===0)return {recorded:false,full:false};
+  const previous=await tx.prepare('SELECT completed_minor,full,reference FROM v2_payment_refunds WHERE order_id=? ORDER BY completed_minor DESC LIMIT 1').bind(oid).first();
+  if(previous&&Number(previous.completed_minor)>completed)fail('PAYMENT_REFUND_STALE');
+  if(previous&&Number(previous.completed_minor)===completed){if(previous.full!==evidence.full||(previous.reference??null)!==(evidence.reference??null))fail('PAYMENT_REFUND_CONFLICT');}
+  else await tx.prepare('INSERT INTO v2_payment_refunds(order_id,completed_minor,full,reference) VALUES(?,?,?,?)').bind(oid,completed,evidence.full,evidence.reference??null).run();
+  return {recorded:true,full:evidence.full,completedMinor:String(completed)};
+ });
+ if(!r.full)return {...r,accessChanged:false};
+ // Existing receipt/financial evidence is retained even if access needs owner review.
+ return db.withTransaction(async tx=>{
+  const cfg=await tx.prepare('SELECT enabled,revision FROM v2_access_config WHERE singleton FOR SHARE').first();
+  const u=await tx.prepare('SELECT id FROM users WHERE id=? FOR UPDATE').bind(uid).first();
+  const row=await order(tx,oid);if(!u||!row||row.uid!==uid)fail('PAYMENT_REFUND_MISMATCH');
+  const priorResolution=await tx.prepare('SELECT outcome FROM v2_payment_refund_resolutions WHERE order_id=?').bind(oid).first();
+  if(priorResolution)return {...r,outcome:priorResolution.outcome,accessChanged:false,replayed:true};
+  const f=await tx.prepare('SELECT uid,resulting_expiry,prior_assignment FROM v2_payment_fulfillments WHERE order_id=?').bind(oid).first();
+  let outcome=f?'owner_review':'no_fulfillment';
+  if(f&&cfg?.enabled===true){
+   const active=await tx.prepare('SELECT release_id FROM v2_active_runtime WHERE singleton').first();
+   const current=await tx.prepare('SELECT uid,release_id,profile_key,mode,expires_at,actor,payment_order_id FROM v2_student_assignments WHERE uid=? FOR UPDATE').bind(uid).first();
+   if(current?.payment_order_id===oid&&current.uid===uid&&current.release_id===row.release_id&&active?.release_id===row.release_id&&current.profile_key===profileKeyFor(row.plan_id)&&current.mode==='native'&&current.actor===null&&Number(current.expires_at)===Number(f.resulting_expiry)){
+    const p=f.prior_assignment;
+    if(p===null){
+     await tx.prepare('DELETE FROM v2_student_assignments WHERE uid=? AND payment_order_id=?').bind(uid,oid).run();outcome='removed_refunded_assignment';
+    }else if(p&&p.uid===uid&&p.release_id===row.release_id&&['native','free'].includes(p.mode)&&integer(Number(p.expires_at),0,2147483647)&&((typeof p.actor==='string'&&p.actor!==uid&&p.payment_order_id===null)||(p.actor===null&&orderId(p.payment_order_id)&&p.payment_order_id!==oid))&&(!p.payment_order_id||!await tx.prepare('SELECT order_id FROM v2_payment_refunds WHERE order_id=? AND full=true').bind(p.payment_order_id).first())){
+     await tx.prepare('UPDATE v2_student_assignments SET release_id=?,profile_key=?,mode=?,expires_at=?,actor=?,payment_order_id=? WHERE uid=? AND payment_order_id=?').bind(p.release_id,p.profile_key,p.mode,Number(p.expires_at),p.actor,p.payment_order_id,uid,oid).run();outcome='restored_prior';
+    }
+   }
+  }
+  await tx.prepare('INSERT INTO v2_payment_refund_resolutions(order_id,completed_minor,outcome) VALUES(?,?,?)').bind(oid,completed,outcome).run();
+  return {...r,outcome,accessChanged:['restored_prior','removed_refunded_assignment'].includes(outcome)};
+ });
 }
