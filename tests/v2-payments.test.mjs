@@ -6,13 +6,13 @@ import {defaultDraft} from '../server/v2/entitlements.mjs';
 const release='release-00000000-0000-0000-0000-000000000001',plan='v2-00000000-0000-0000-0000-000000000001';
 const now=()=>Math.floor(Date.now()/1000);
 const uid='student-a',other='student-b';
-function fixture({currency='USD',environment='live',enabled=true,automatic=true}={}){
+function fixture({currency='USD',environment='live',enabled=true,automatic=true,taxRate=0,taxInclusive=true}={}){
  const p={id:plan,price_minor:1234,currency,duration_days:30,revision:1,archived:false};
  const snapshot={schema:2,settings:{availability:'available',registration:'open',catalog:'visible',default_locale:'en',revision:1},nodes:[{id:'node-00000000-0000-0000-0000-000000000001',kind:'course',parent_id:null,archived:false,revision:1}],legacyPlans:[],plans:[p],importLinks:[],legacyFingerprints:[],policies:[{policy:{...defaultDraft(),revision:1},link:{legacy:null,native:null}},{policy:{...defaultDraft(plan),revision:1},link:{legacy:null,native:plan}}]};
  const candidate={id:release,digest:snapshotDigest(snapshot),snapshot};
  const user=id=>({id,plan:'',expires:0,blocked:0,request:''});
  const req=id=>({uid:id,release_id:release,plan_id:plan,revision:1,state:'pending'});
- let state={users:{[uid]:user(uid),[other]:user(other)},requests:{[uid]:req(uid),[other]:req(other)},orders:{},receipts:{},fulfillments:{},assignments:{},policy:{enabled,automatic_fulfillment:automatic,environment}};
+ let state={users:{[uid]:user(uid),[other]:user(other)},requests:{[uid]:req(uid),[other]:req(other)},orders:{},receipts:{},fulfillments:{},assignments:{},policy:{enabled,automatic_fulfillment:automatic,environment,tax_rate_basis_points:taxRate,tax_inclusive:taxInclusive}};
  const db={
   get state(){return state},
   async withTransaction(fn){const prior=structuredClone(state);try{return await fn(db)}catch(e){state=prior;throw e}},
@@ -35,7 +35,7 @@ function fixture({currency='USD',environment='live',enabled=true,automatic=true}
     if(sql.startsWith('SELECT uid,request_revision,resulting_expiry'))return state.fulfillments[a[0]];
     if(sql.startsWith('SELECT * FROM v2_payment_receipts'))return state.receipts[a[0]];
     if(sql.startsWith('INSERT INTO v2_payment_orders')){
-     const keys='id product uid request_revision release_id plan_id plan_revision amount_minor currency duration_days method environment quote_digest'.split(' ');
+     const keys='id product uid request_revision release_id plan_id plan_revision plan_amount_minor base_minor tax_minor amount_minor tax_inclusive tax_rate_basis_points currency duration_days method environment quote_digest'.split(' ');
      state.orders[a[0]]=Object.fromEntries(keys.map((k,i)=>[k,a[i]]));return {id:a[0]};
     }
     if(sql.startsWith('INSERT INTO v2_payment_receipts')){
@@ -75,6 +75,14 @@ test('quote is server-derived from the student request, product-bound and idempo
  await assert.rejects(prepareAcademyPaymentOrder(db,uid,{requestRevision:1,method:'paypal',amountMinor:1},now()),/PAYMENT_ORDER_INVALID/);
  await assert.rejects(prepare(db,uid,'bank_transfer'),/PAYMENT_QUOTE_ALREADY_EXISTS/);
  const {quoteDigest,...plain}=q;assert.equal(academyQuoteDigest(plain),quoteDigest);
+});
+test('tax terms are explicit, integral, immutable and settlement matches gross, not listed net',async()=>{
+ const db=fixture({taxRate:2000,taxInclusive:false}),q=await prepare(db);
+ assert.equal(q.planAmountMinor,1234);assert.equal(q.baseMinor,1234);assert.equal(q.taxMinor,247);assert.equal(q.amountMinor,1481);assert.equal(q.taxInclusive,false);
+ await assert.rejects(adapter(db,receiptFor(q,{amountMinor:1234}))('authenticated-broker-fixture'),/PAYMENT_RECEIPT_MISMATCH/);
+ assert.equal((await adapter(db,receiptFor(q))('authenticated-broker-fixture')).fulfilled,true);
+ const gross=await prepare(fixture({taxRate:2000,taxInclusive:true}));
+ assert.equal(gross.planAmountMinor,1234);assert.equal(gross.baseMinor,1028);assert.equal(gross.taxMinor,206);assert.equal(gross.amountMinor,1234);assert.equal(gross.taxInclusive,true);
 });
 test('unsupported PayPal currencies cannot quote; bank transfer retains exact currency',async()=>{
  const db=fixture({currency:'MAD'});await assert.rejects(prepare(db),/PAYMENT_PLAN_UNAVAILABLE/);assert.equal((await prepare(db,uid,'bank_transfer')).currency,'MAD');
