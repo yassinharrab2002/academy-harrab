@@ -2,7 +2,7 @@ import { academySearchTitle, academySearchPositioning, academyFaqEntities } from
 /** Indexable public academy surfaces only. No user records, grading data, account
  * identifiers, private curriculum, or arbitrary request parameters are serialized. */
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export const PUBLIC_SEO_PATHS=Object.freeze(['/','/courses','/about','/practice']);
+export const PUBLIC_SEO_PATHS=Object.freeze(['/','/courses','/about','/practice','/pricing']);
 const brand='Harrab Cloud Academy';
 const pages=Object.freeze({
  '/':{
@@ -16,6 +16,10 @@ const pages=Object.freeze({
  '/about':{
   ar:['عن أكاديمية Harrab Cloud | تعلّم البرمجة عبر الإنترنت','تعرّف إلى أكاديمية Harrab Cloud، منصة تعليم البرمجة التي تجمع بين الشرح والتطبيق ومتابعة التقدم ضمن منظومة Harrab Cloud.'],
   en:['About Harrab Cloud Academy | Online Python Learning','Discover Harrab Cloud Academy, a programming education platform combining structured reading, practice and progress tracking within the Harrab Cloud ecosystem.']
+ },
+ '/pricing':{
+  ar:['خطط وأسعار الأكاديمية | Harrab Cloud Academy','راجع الخطط التعليمية المنشورة والمعتمدة وأسعار العضوية في أكاديمية Harrab Cloud.'],
+  en:['Academy Plans and Pricing | Harrab Cloud Academy','Review published learning plans and owner-managed membership prices at Harrab Cloud Academy.']
  },
  '/practice':{
   ar:['تمارين بايثون مجانية للمبتدئين | Harrab Cloud Academy','جرّب تمارين توقع مخرجات Python مع تغذية راجعة مباشرة في متصفحك، دون تسجيل الدخول أو إرسال إجاباتك.'],
