@@ -55,7 +55,7 @@ CREATE TABLE v2_payment_broker_links (
 );
 CREATE TABLE v2_payment_closures (
  order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
- broker_order_id uuid NOT NULL,
+ broker_order_id uuid,
  state text NOT NULL CHECK(state='cancelled'),
  closed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  FOREIGN KEY(order_id,broker_order_id) REFERENCES v2_payment_broker_links(order_id,broker_order_id) ON DELETE RESTRICT
