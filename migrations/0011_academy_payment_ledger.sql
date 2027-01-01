@@ -53,6 +53,15 @@ CREATE TABLE v2_payment_broker_links (
  linked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(order_id,broker_order_id)
 );
+CREATE TABLE v2_payment_reconcile_queue (
+ order_id text PRIMARY KEY REFERENCES v2_payment_broker_links(order_id) ON DELETE RESTRICT,
+ next_check_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ lease_token uuid,
+ lease_until timestamptz,
+ attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0),
+ CHECK((lease_token IS NULL)=(lease_until IS NULL))
+);
+CREATE INDEX v2_payment_reconcile_due ON v2_payment_reconcile_queue(next_check_at);
 CREATE TABLE v2_payment_closures (
  order_id text PRIMARY KEY REFERENCES v2_payment_orders(id) ON DELETE RESTRICT,
  broker_order_id uuid,
