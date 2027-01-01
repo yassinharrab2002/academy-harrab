@@ -31,7 +31,7 @@ async function boot(){
  const db=adapter(pool)
  const apiAdmission=createAcademyApiAdmission({mode:env.ACADEMY_API_ADMISSION_MODE||'observe'});
  const admissionReport=setInterval(()=>{const s=apiAdmission.snapshotAndReset();if(s.read.admitted||s.write.admitted||s.read.denied||s.write.denied)console.info('Academy API admission',s)},300000);admissionReport.unref();
- let mediaRequests=0;
+ let mediaRequests=0,paymentProofRequests=0;
  async function route(input){
  if(!['GET','POST','HEAD'].includes(input.method))return new Response('',{status:405})
  if(!input.url.startsWith('/')||input.url.startsWith('//'))return new Response('',{status:400})
@@ -49,7 +49,12 @@ async function boot(){
  let body,uploadIdentity=null
  if(input.method==='POST'){
  if(input.headers.origin!==origin)return new Response('Forbidden',{status:403})
- const mediaUpload=url.pathname==='/api/admin/product/media-upload';
+ const mediaUpload=url.pathname==='/api/admin/product/media-upload',paymentProof=url.pathname==='/api/v2/payments/proof';
+ if(paymentProof){
+  if(input.headers['content-type']!=='application/json')return new Response('Unsupported media type',{status:415});
+  uploadIdentity=await identity(pool,new Request(url,{headers:{cookie:input.headers.cookie||''}}));if(!uploadIdentity)return new Response('Unauthorized',{status:401});
+  if(Number(input.headers['content-length']||0)>1500000)return new Response('Too large',{status:413});
+ }
  if(mediaUpload){
    if(input.headers['content-type']!=='application/octet-stream')return new Response('Unsupported media type',{status:415});
    const request=new Request(url,{headers:{cookie:input.headers.cookie||''}});
@@ -60,7 +65,7 @@ async function boot(){
  const chunks=[];let size=0
  for await(const chunk of input){
  size+=chunk.length
- if(size>(mediaUpload?MEDIA_LIMIT:210000))return new Response('Too large',{status:413})
+ if(size>(mediaUpload?MEDIA_LIMIT:paymentProof?1500000:210000))return new Response('Too large',{status:413})
  chunks.push(chunk)
  }
  body=Buffer.concat(chunks)
@@ -82,9 +87,10 @@ async function boot(){
  return serve(req,db,currentIdentity)
  }
  const server=http.createServer(async (input,res)=>{
- const mediaPost=input.method==='POST'&&input.url?.split('?')[0]==='/api/admin/product/media-upload';let mediaSlot=false;
+ const mediaPost=input.method==='POST'&&input.url?.split('?')[0]==='/api/admin/product/media-upload';const proofPost=input.method==='POST'&&input.url?.split('?')[0]==='/api/v2/payments/proof';let mediaSlot=false,proofSlot=false;
  try{
  if(mediaPost){if(mediaRequests>=2){res.writeHead(429,{'cache-control':'no-store'});res.end('Try later');return}mediaRequests++;mediaSlot=true}
+ if(proofPost){if(paymentProofRequests>=2){res.writeHead(429,{'cache-control':'no-store'});res.end('Try later');return}paymentProofRequests++;proofSlot=true}
  const r=await route(input)
  const headers=Object.fromEntries(r.headers)
  const responsePath=new URL(input.url,origin).pathname
@@ -109,7 +115,7 @@ async function boot(){
   bytes=Buffer.from(decorateAcademyDocument(bytes.toString('utf8'),path,{locale,status:r.status}))
  }
  res.writeHead(r.status,headers);res.end(input.method==='HEAD'?undefined:bytes)
- }catch(e){console.error('Request failed:',e.code||e.name);if(res.headersSent){res.destroy();return}res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}finally{if(mediaSlot)mediaRequests--}
+ }catch(e){console.error('Request failed:',e.code||e.name);if(res.headersSent){res.destroy();return}res.writeHead(503,{'cache-control':'no-store'});res.end('Service unavailable')}finally{if(mediaSlot)mediaRequests--;if(proofSlot)paymentProofRequests--}
  })
  server.requestTimeout=30000
  server.listen(port,env.BIND_ADDRESS||'0.0.0.0',()=>console.log('academy ready on port',port))
