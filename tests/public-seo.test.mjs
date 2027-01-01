@@ -31,7 +31,7 @@ test('sitemap includes only the ten public language pages and complete alternate
  assert.match(xml,/xmlns:xhtml="http:\/\/www.w3.org\/1999\/xhtml"/);
  assert.equal((xml.match(/<url>/g)||[]).length,10);
  assert.equal((xml.match(/<xhtml:link /g)||[]).length,30);
- assert.equal(new Set([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1])).size,8);
+ assert.equal(new Set([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1])).size,10);
  for(const path of PUBLIC_SEO_PATHS)for(const lang of ['ar','en'])assert.ok(xml.includes('<loc>'+publicSeoUrl(origin,path,lang)+'</loc>'));
  assert.doesNotMatch(xml,/\/(?:admin|account|login|api\/|learn|u\/|verify-certificate)/);
  const robots=academyRobots(origin);assert.match(robots,/User-agent: \*\nAllow: \/\n/);
