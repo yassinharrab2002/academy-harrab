@@ -41,7 +41,8 @@ try{
   assert.ok(html.includes('hreflang="x-default" href="'+origin+'/courses?lang=en"'));
  }
  const map=await serve(new Request(origin+'/sitemap.xml'),db,null,clock);
- assert.equal(map.status,200);const xml=await map.text();assert.equal((xml.match(/<url>/g)||[]).length,8);
+ assert.equal(map.status,200);const xml=await map.text();assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match=>match[1]).sort(),['/','/courses','/about','/practice','/pricing'].flatMap(path=>['ar','en'].map(lang=>origin+path+'?lang='+lang)).sort());
+ assert.ok(xml.includes('hreflang="x-default" href="'+origin+'/pricing?lang=en"'));
  assert.ok(xml.includes('href="'+origin+'/?lang=en"'));
  console.log('ACADEMY_REAL_ACTIVE_PUBLIC_SEO_OK');
  const call=async(path,body)=>{const req=new Request(origin+'/'+path,body===undefined?{}:{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify(body)});const r=await serve(req,db,{userId:'learner',email:'learner@example.test'},clock);assert.equal(r.status,200,path+' denied: '+r.status);return r.json()};
