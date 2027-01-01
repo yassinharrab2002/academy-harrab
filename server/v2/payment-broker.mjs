@@ -1,4 +1,7 @@
-import {createHash,createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
+import {createHash,createHmac,randomUUID,timingSafeEqual,X509Certificate} from 'node:crypto';
+import https from 'node:https';
+import {isIP} from 'node:net';
+import {checkServerIdentity} from 'node:tls';
 import {DraftPolicyError} from './draft-policy.mjs';
 const fail=(code,status=502)=>{throw new DraftPolicyError(code,status)};
 const PATH='/api/internal/academy-commerce';
@@ -15,12 +18,76 @@ const allowed=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x
 export function academyCommerceSignature(key,timestamp,nonce,raw){
  return createHmac('sha256',key).update('academy-commerce-v1\n'+timestamp+'\n'+nonce+'\n'+createHash('sha256').update(raw).digest('hex')).digest('hex');
 }
+function privateIPv4(value){
+ if(typeof value!=='string'||isIP(value)!==4)return false;
+ const [a,b]=value.split('.').map(Number);
+ return a===10||a===172&&b>=16&&b<=31||a===192&&b===168;
+}
+function privateHost(host){return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+internal$/.test(host);}
+function decodeBrokerCA(value){
+ if(typeof value!=='string'||value.length<100||value.length>16000||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return null;
+ try{
+  const bytes=Buffer.from(value,'base64');
+  if(bytes.toString('base64')!==value)return null;
+  const pem=bytes.toString('ascii');
+  if(!/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?$/.test(pem))return null;
+  const cert=new X509Certificate(pem);
+  if(!cert.ca||!cert.checkIssued(cert)||!cert.verify(cert.publicKey))return null;
+  return pem;
+ }catch{return null;}
+}
+
+/** Direct private IPv4, with per-connection root trust and exact TLS hostname.
+ * No broad NODE_EXTRA_CA_CERTS, DNS override, proxy, redirect, or disabled validation.
+ */
+export function createPrivateBrokerTransport(target,connectIP,caPem){
+ if(!privateIPv4(connectIP)||!privateHost(target.hostname)||target.protocol!=='https:'||target.pathname!==PATH||
+   target.username||target.password||target.search||target.hash||!decodeBrokerCA(Buffer.from(caPem||'','ascii').toString('base64')))fail('PAYMENT_BROKER_UNAVAILABLE',503);
+ const destination=target.href;
+ return (url,init)=>new Promise((resolve,reject)=>{
+  if(url!==destination||init?.method!=='POST'||typeof init.body!=='string'||Buffer.byteLength(init.body)>limit||init.redirect!=='error'||init.credentials!=='omit'){reject(new Error('BROKER_TRANSPORT_REQUEST_INVALID'));return;}
+  const headers={...init.headers,Host:target.host,'Content-Length':String(Buffer.byteLength(init.body,'utf8'))};
+  const req=https.request({
+   protocol:'https:',hostname:connectIP,port:Number(target.port||443),path:PATH,method:'POST',headers,
+   servername:target.hostname,ca:caPem,rejectUnauthorized:true,minVersion:'TLSv1.2',
+   checkServerIdentity:(_host,cert)=>checkServerIdentity(target.hostname,cert),
+   agent:false,signal:init.signal,timeout:15000
+  },res=>{
+   let total=0;const chunks=[];
+   res.on('data',chunk=>{
+    total+=chunk.length;
+    if(total>limit){res.destroy(new Error('BROKER_RESPONSE_TOO_LARGE'));return;}
+    chunks.push(chunk);
+   });
+   res.once('error',reject);
+   res.once('end',()=>{
+    try{
+     // Redirects are never followed. The caller validates the signed response.
+     if(!res.statusCode||res.statusCode<200||res.statusCode>=600||[204,205,304].includes(res.statusCode)){reject(new Error('BROKER_RESPONSE_INVALID'));return;}
+     const responseHeaders=new Headers();
+     for(const [k,v] of Object.entries(res.headers)){
+      if(Array.isArray(v))for(const item of v)responseHeaders.append(k,item);
+      else if(v!==undefined)responseHeaders.set(k,v);
+     }
+     resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers:responseHeaders}));
+    }catch(e){reject(e);}
+   });
+  });
+  req.once('timeout',()=>req.destroy(new Error('BROKER_TIMEOUT')));
+  req.once('error',reject);
+  req.end(init.body);
+ });
+}
+
 /** Fixed per-process private broker destination; no target is accepted from any user request. */
 export function brokerConfig(env=process.env){
  try{
   const origin=new URL(env.ACADEMY_COMMERCE_BROKER_ORIGIN||''),key=env.ACADEMY_COMMERCE_BROKER_KEY;
-  if(origin.protocol!=='https:'||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash||typeof key!=='string'||key.length<32||key.length>256||/[\u0000-\u0020\u007f]/.test(key))return null;
-  return {endpoint:new URL(PATH,origin).href,key};
+  if(origin.protocol!=='https:'||!privateHost(origin.hostname)||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash||typeof key!=='string'||key.length<32||key.length>256||/[\u0000-\u0020\u007f]/.test(key))return null;
+  const config={endpoint:new URL(PATH,origin).href,key};
+  const connectIP=env.ACADEMY_COMMERCE_BROKER_CONNECT_IP,encodedCA=env.ACADEMY_COMMERCE_BROKER_CA_B64;
+  if(connectIP!==undefined||encodedCA!==undefined){const caPem=decodeBrokerCA(encodedCA);if(!privateIPv4(connectIP)||!caPem)return null;return {...config,connectIP,caPem};}
+  return config;
  }catch{return null;}
 }
 async function boundedResponse(r){
@@ -52,10 +119,12 @@ export function brokerUnlinkedOrder(data,action,knownOrderId){
   (action==='cancel'&&data.state==='cancelled'||['options','status','invoice','refund-status'].includes(action)&&data.state==='quoted')&&
   ['approvalUrl','bankDetails','transferReference','receipt','invoice','refund'].every(k=>data[k]===undefined||data[k]===null);
 }
-export function createAcademyBrokerClient(config=brokerConfig(),{fetcher=globalThis.fetch,clock=()=>Math.floor(Date.now()/1000),nonceFactory=randomUUID}={}){
+export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=()=>Math.floor(Date.now()/1000),nonceFactory=randomUUID}={}){
  if(!config)fail('PAYMENT_BROKER_UNAVAILABLE',503);
  const target=new URL(config.endpoint);
- if(target.protocol!=='https:'||target.pathname!==PATH||target.username||target.password||target.search||target.hash||typeof config.key!=='string'||config.key.length<32)fail('PAYMENT_BROKER_UNAVAILABLE',503);
+ if(target.protocol!=='https:'||!privateHost(target.hostname)||target.pathname!==PATH||target.username||target.password||target.search||target.hash||typeof config.key!=='string'||config.key.length<32)fail('PAYMENT_BROKER_UNAVAILABLE',503);
+ if((config.connectIP===undefined)!==(config.caPem===undefined))fail('PAYMENT_BROKER_UNAVAILABLE',503);
+ const transport=fetcher??(config.connectIP?createPrivateBrokerTransport(target,config.connectIP,config.caPem):globalThis.fetch);
  return async envelope=>{
   if(!allowed(envelope,['action','quote','orderId','bankAccountId','proof'])||!actions.has(envelope.action)||!envelope.quote||typeof envelope.quote!=='object'||!HEX.test(envelope.quote.quoteDigest)||envelope.quote.product!=='academy-membership-v1'||envelope.orderId!==undefined&&!id(envelope.orderId)||envelope.bankAccountId!==undefined&&!id(envelope.bankAccountId)||envelope.proof!==undefined&&envelope.action!=='proof')fail('BROKER_REQUEST_INVALID',400);
   if(envelope.action==='proof')normalizeAcademyProof(envelope.proof);
@@ -63,7 +132,7 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher=globalT
   if(Buffer.byteLength(raw,'utf8')>limit||!NONCE.test(nonce)||!/^\d{10}$/.test(timestamp))fail('BROKER_REQUEST_INVALID',400);
   const headers={'Content-Type':'application/json','Accept':'application/json',[HEADERS.timestamp]:timestamp,[HEADERS.nonce]:nonce,[HEADERS.signature]:academyCommerceSignature(config.key,timestamp,nonce,raw)};
   let response;
-  try{response=await fetcher(target.href,{method:'POST',headers,body:raw,redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(15000)});}
+  try{response=await transport(target.href,{method:'POST',headers,body:raw,redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(15000)});}
   catch{fail('PAYMENT_BROKER_UNCONFIRMED',503);}
   const result=await boundedResponse(response),ts=response.headers.get(HEADERS.timestamp),replyNonce=response.headers.get(HEADERS.nonce),signature=response.headers.get(HEADERS.signature);
   if(replyNonce!==nonce||!/^\d{10}$/.test(ts||'')||Math.abs(clock()-Number(ts))>60||!HEX.test(signature||''))fail('BROKER_RESPONSE_AUTH_INVALID');
