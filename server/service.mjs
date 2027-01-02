@@ -24,6 +24,7 @@ import {brandMotionCSS,brandMotionScript} from './brand-motion.mjs';
 import {renderSupport,supportScript} from './v2/support-ui.mjs'
 import {activationReview,contentScheduleView,contentSchedulePreview,scheduleContentRelease,cancelContentSchedule,executeDueContentSchedule} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
+import {syncPaddleCatalog} from './v2/paddle-catalog-sync.mjs'
 import {studentPayments,ownerPaymentSettings,academyCheckoutAction,publicPaymentPricing} from './v2/payment-checkout.mjs'
 import {renderStudentPayments,renderOwnerPaymentSettings,renderAcademyInvoice,academyPaymentScript} from './v2/payment-ui.mjs'
 import {renderActivation,renderSubscription,renderOwnerSubscriptions,renderStudentControls,releaseControlScript} from './v2/release-control-ui.mjs'
@@ -433,7 +434,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='admin/v2/payments'||path==='api/admin/v2/payments'){
   if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
   if(post&&path!=='api/admin/v2/payments')fail('طريقة غير مقبولة',405);
-  try{const v=await ownerPaymentSettings(db,id,post?body:null);return post?json({success:true,data:v}):path.startsWith('api/')?json(v):controlPage('Payments',renderOwnerPaymentSettings(v,locale));}
+  try{const v=post&&body?.action==='paddle_catalog_sync'?await syncPaddleCatalog(db,id,body):await ownerPaymentSettings(db,id,post?body:null);return post?json({success:true,data:v}):path.startsWith('api/')?json(v):controlPage('Payments',renderOwnerPaymentSettings(v,locale));}
   catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(['api/v2/payments','api/v2/payments/proof','account/payment-invoice'].includes(path)){
