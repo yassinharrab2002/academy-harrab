@@ -1,3 +1,4 @@
+import {checkedPaddleInvoiceUrl} from '../server/v2/payment-broker.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {academyQuoteDigest,matchAcademyReceipt,prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,fulfillAcceptedAcademyPayment,acceptVerifiedAcademyRefund,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
@@ -5,7 +6,7 @@ import {snapshotDigest} from '../server/v2/release-candidate.mjs';
 import {defaultDraft} from '../server/v2/entitlements.mjs';
 import {renderStudentPayments,academyPaymentScript} from '../server/v2/payment-ui.mjs';
 import {checkedPaddleCustomerUrl} from '../server/v2/payment-broker.mjs';
-import {academyCheckoutAction} from '../server/v2/payment-checkout.mjs';
+import {academyCheckoutAction,academyPaddleInvoice} from '../server/v2/payment-checkout.mjs';
 import {reconcileAcademyPayments} from '../server/v2/payment-reconcile.mjs';
 const release='release-00000000-0000-0000-0000-000000000001',plan='v2-00000000-0000-0000-0000-000000000001';
 const now=()=>Math.floor(Date.now()/1000);
@@ -42,6 +43,7 @@ function fixture({currency='USD',environment='live',enabled=true,automatic=true,
     if(sql.startsWith('SELECT order_id FROM v2_payment_closures'))return state.closures[a[0]];
     if(sql.startsWith('SELECT revision,state FROM v2_subscription_requests'))return state.requests[a[0]];
     if(sql.startsWith('SELECT resulting_expiry FROM v2_payment_fulfillments'))return state.fulfillments[a[0]];
+    if(sql.startsWith('SELECT provider_invoice_number FROM v2_payment_receipts')){const r=state.receipts[a[0]];return r?.method===a[1]&&r?.environment===a[2]?r:undefined;}
     if(sql.startsWith('SELECT order_id FROM v2_payment_receipts'))return state.receipts[a[0]];
     if(sql.startsWith('SELECT uid FROM v2_payment_orders'))return state.orders[a[0]]&&{uid:state.orders[a[0]].uid};
     if(sql.startsWith('SELECT uid,request_revision,resulting_expiry'))return state.fulfillments[a[0]];
@@ -238,4 +240,22 @@ test('Paddle appears only when Academy gate permits it; payments script parses',
  const membership={request:{state:'pending',plan_id:'p'},revision:1,plans:[{id:'p',name:'Plan',price:10,currency:'USD',days:30}]};
  const off=renderStudentPayments(membership,{enabled:true,paddleEnabled:false,orders:[],environment:'live'},'en');const on=renderStudentPayments(membership,{enabled:true,paddleEnabled:true,orders:[],environment:'live'},'en');
  assert.ok(!off.includes('paddle_prepare'));assert.ok(on.includes('paddle_prepare'));assert.doesNotThrow(()=>new Function(academyPaymentScript));
+});
+
+test('Paddle invoice URL is limited to the documented live PDF origin',()=>{
+ const valid='https://paddle-production-invoice-service-pdfs.s3.amazonaws.com/invoices/10889/abc-123/invoice.pdf?X-Amz-Signature=example';
+ assert.equal(checkedPaddleInvoiceUrl(valid),valid);
+ for(const value of [valid.replace('.amazonaws.com','.amazonaws.com.example.com'),valid.replace('/invoices/','/credit_notes/'),valid+'#x',valid.replace('/invoice.pdf','/%2Finvoice.pdf'),valid.replace('https:','http:')])assert.equal(checkedPaddleInvoiceUrl(value),null);
+});
+
+test('Paddle invoice requires the exact student order and existing verified local receipt',async()=>{
+ const db=fixture({taxInclusive:false});db.state.policy.paddle_enabled=true;
+ const q=await prepare(db,uid,'paddle'),bid='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const url='https://paddle-production-invoice-service-pdfs.s3.amazonaws.com/invoices/1/abc/invoice.pdf';
+ let calls=0;const broker=async e=>{calls++;assert.equal(e.action,'paddle_invoice');assert.equal(e.orderId,bid);return {orderId:bid,quoteDigest:q.quoteDigest,invoiceUrl:url};};
+ await assert.rejects(academyPaddleInvoice(db,uid,q.id,{broker}));assert.equal(calls,0);
+ db.state.links[q.id]={broker_order_id:bid};db.state.receipts[q.id]={method:'paddle',environment:'live',provider_invoice_number:'INV-1'};
+ await assert.rejects(academyPaddleInvoice(db,other,q.id,{broker}));assert.equal(calls,0);
+ assert.equal(await academyPaddleInvoice(db,uid,q.id,{broker}),url);assert.equal(calls,1);
+ await assert.rejects(academyPaddleInvoice(db,uid,q.id,{broker:async()=>({orderId:bid,quoteDigest:q.quoteDigest,invoiceUrl:'https://example.com/invoice.pdf'})}));
 });

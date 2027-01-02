@@ -8,3 +8,5 @@ The dedicated authenticated private broker actions `paddle_prepare`, `paddle_sta
 A separate signed `paddle_start` action returns only a single-use fragment ticket on the dedicated `checkout.harrab-cloud.space` origin. The Academy broker validates exact environment-specific path and fragment format and never accepts a caller-supplied host. The adapter remains gated off and not yet mounted on the student payment route.
 
 The authenticated existing payment endpoint now dispatches explicit Paddle actions and the account page shows the card method only when the separate local gate is enabled. Results display listed versus verified paid amount and provider invoice reference; direct legacy invoice/refund links are withheld for Paddle until its own download/refund adapters are ready.
+
+Original live Paddle invoices: a student may download only an owned, stored verified receipt via signed private broker. No local duplicate invoice or sandbox PDF is exposed.
