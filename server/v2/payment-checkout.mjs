@@ -2,7 +2,7 @@ import {DraftPolicyError} from './draft-policy.mjs';
 import {lockOwner} from './activation.mjs';
 import {verifyOwnerStepUp,withOwnerStepUp} from './owner-step-up.mjs';
 import {academyPaymentSettlementAdapter,prepareAcademyPaymentOrder,academyQuoteDigest,acceptVerifiedAcademyRefund} from './payments.mjs';
-import {brokerConfig,createAcademyBrokerClient,checkedPaddleInvoiceUrl,checkedPaddlePortalUrl,normalizeAcademyProof,brokerUnlinkedOrder} from './payment-broker.mjs';
+import {brokerConfig,createAcademyBrokerClient,checkedPaddleInvoiceUrl,checkedPaddlePortalUrl,checkedPaddleCreditNoteUrl,normalizeAcademyProof,brokerUnlinkedOrder} from './payment-broker.mjs';
 const fail=(code,status=409)=>{throw new DraftPolicyError(code,status)};
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const uidOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,90}$/.test(x);
@@ -189,5 +189,17 @@ export async function academyPaddleRefundStatus(db,uid,orderId,{broker=null}={})
  const result=await (broker??createAcademyBrokerClient())({action:'paddle_refund_status',quote:q,orderId:link.broker_order_id});
  if(result.orderId!==link.broker_order_id||result.quoteDigest!==q.quoteDigest||result.paidMinor!==String(receipt.amount_minor)||!result.refund)fail('PAYMENT_BROKER_ORDER_MISMATCH');
  const refund=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,result.refund);
- return {orderId:q.id,state:refund.full?'refunded':refund.recorded?'partially_refunded':'receipt_verified',method:'paddle',refund};
+ return {orderId:q.id,state:refund.full?'refunded':refund.recorded?'partially_refunded':'receipt_verified',method:'paddle',currency:q.currency,paidMinor:result.paidMinor,creditNotes:result.creditNotes,refund};
+}
+
+export async function academyPaddleCreditNote(db,uid,orderId,refundId,{broker=null}={}){
+ if(!uidOK(uid)||!orderOK(orderId)||typeof refundId!=='string'||! /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(refundId))fail('PAYMENT_ORDER_UNKNOWN',404);
+ const q=quote(await ownOrder(db,uid,orderId));
+ if(q.method!=='paddle'||q.environment!=='live')fail('PAYMENT_ORDER_UNKNOWN',404);
+ const link=await ownLink(db,q.id),receipt=await db.prepare('SELECT * FROM v2_payment_receipts WHERE order_id=?').bind(q.id).first();
+ if(!link||!receipt||receipt.method!=='paddle'||receipt.environment!=='live')fail('PAYMENT_ORDER_UNKNOWN',404);
+ const result=await (broker??createAcademyBrokerClient())({action:'paddle_credit_note',quote:q,orderId:link.broker_order_id,refundId});
+ const url=checkedPaddleCreditNoteUrl(result.creditNoteUrl);
+ if(result.orderId!==link.broker_order_id||result.quoteDigest!==q.quoteDigest||result.refundId!==refundId||!url)fail('PAYMENT_BROKER_ORDER_MISMATCH');
+ return url;
 }

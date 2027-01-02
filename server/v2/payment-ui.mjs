@@ -42,7 +42,9 @@ export const academyPaymentScript=`
    if(['reserved','provider_pending'].includes(v.state)&&!v.approvalUrl)actionForm('paddle_start',t('Continue with Paddle','المتابعة عبر Paddle'));
    if(v.approvalUrl){try{const u=new URL(v.approvalUrl);if(u.protocol==='https:'&&u.hostname==='checkout.harrab-cloud.space'&&!u.port&&!u.username&&!u.password&&['/paddle/live','/paddle/customer-sandbox'].includes(u.pathname)&&!u.search&&/^#[a-f0-9]{64}$/.test(u.hash)){const a=el('a',t('Open Paddle checkout','فتح صفحة الدفع عبر Paddle'));a.href=u.href;a.className='btn primary';a.rel='noreferrer noopener';a.target='_blank';box.append(a);}}catch{}}
    if(v.accessGranted)box.append(el('p',t('Verified membership activated.','تم تفعيل العضوية بعد التحقق.')));
-   actionForm('paddle_status',t('Refresh status','تحديث الحالة'));return;
+   if(v.refund?.completedMinor)box.append(el('p',t('Refund completed: ','المبلغ المسترد: ')+(Number(v.refund.completedMinor)/100).toFixed(2)+' '+v.currency));
+   if(Array.isArray(v.creditNotes))for(const n of v.creditNotes){if(typeof n.id!=='string'||!/^[a-f0-9-]{36}$/.test(n.id))continue;const a=el('a',t('Download Paddle credit note','تنزيل إيصال الخصم الأصلي')+' · '+(Number(n.amountMinor)/100).toFixed(2)+' '+n.currency);a.href='/account/paddle-credit-note?orderId='+encodeURIComponent(v.orderId)+'&refundId='+encodeURIComponent(n.id);a.className='btn';a.referrerPolicy='no-referrer';box.append(a);}
+   if(v.state!=='refunded')actionForm('paddle_status',t('Refresh status','تحديث الحالة'));return;
   }
   if(v.methods&&v.state==='quoted'){
    if(v.method==='paypal'&&v.methods.paypal)actionForm('start',t('Continue to PayPal','المتابعة إلى PayPal'));

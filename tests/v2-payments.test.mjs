@@ -1,4 +1,4 @@
-import {checkedPaddleInvoiceUrl,checkedPaddlePortalUrl} from '../server/v2/payment-broker.mjs';
+import {checkedPaddleInvoiceUrl,checkedPaddlePortalUrl,checkedPaddleCreditNoteUrl} from '../server/v2/payment-broker.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {academyQuoteDigest,matchAcademyReceipt,prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,fulfillAcceptedAcademyPayment,acceptVerifiedAcademyRefund,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
@@ -289,4 +289,9 @@ test('Paddle refund full classification follows actual gross rather than listed 
  await assert.rejects(acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1234',full:true,reference:'paddle-test'}));
  const partial=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1234',full:false,reference:'paddle-test'});assert.equal(partial.accessChanged,false);
  const full=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1481',full:true,reference:'paddle-full'});assert.equal(full.full,true);assert.equal(full.accessChanged,true);
+});
+
+test('Paddle credit note URL is restricted to the documented provider PDF path',()=>{
+ const url='https://paddle-production-invoice-service-pdfs.s3.amazonaws.com/credit_notes/15839/crdnt_'+'a'.repeat(26)+'/credit_note.pdf';
+ assert.equal(checkedPaddleCreditNoteUrl(url),url);assert.equal(checkedPaddleCreditNoteUrl(url.replace('/credit_notes/','/invoices/')),null);assert.equal(checkedPaddleCreditNoteUrl(url+'#secret'),null);
 });

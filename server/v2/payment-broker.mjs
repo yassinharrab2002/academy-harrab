@@ -20,6 +20,10 @@ const allowed=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x
 export function checkedPaddlePortalUrl(value){
  return typeof value==='string'&&/^https:\/\/customer-portal\.paddle\.com\/cpl_[a-z0-9]{26}$/.test(value)?value:null;
 }
+export function checkedPaddleCreditNoteUrl(value){
+ if(typeof value!=='string'||value.length>8192)return null;
+ try{const u=new URL(value);return u.origin==='https://paddle-production-invoice-service-pdfs.s3.amazonaws.com'&&!u.username&&!u.password&&!u.hash&&/^\/credit_notes\/[0-9]+\/crdnt_[a-z0-9]{26}\/[^/]+\.pdf$/.test(u.pathname)&&!/%(?:2f|5c|00)/i.test(u.pathname)?u.href:null;}catch{return null;}
+}
 export function checkedPaddleInvoiceUrl(value){
  if(typeof value!=='string'||value.length>8192)return null;
  try{
@@ -144,14 +148,14 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
  if((config.connectIP===undefined)!==(config.caPem===undefined))fail('PAYMENT_BROKER_UNAVAILABLE',503);
  const transport=fetcher??(config.connectIP?createPrivateBrokerTransport(target,config.connectIP,config.caPem):globalThis.fetch);
  return async envelope=>{
-  const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_ack','paddle_start','paddle_invoice','paddle_portal','paddle_refund_status'].includes(envelope?.action);
+  const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_ack','paddle_start','paddle_invoice','paddle_portal','paddle_refund_status','paddle_credit_note'].includes(envelope?.action);
   if(isCatalog){
    const catalog=normalizePaddleCatalog(envelope.catalog);
    if(!exact(envelope,['action','catalog','digest'])||!catalog||paddleCatalogDigest(catalog)!==envelope.digest||!config.connectIP||!config.caPem)fail('BROKER_REQUEST_INVALID',400);
    envelope={action:'paddle_catalog',catalog,digest:envelope.digest};
   }else if(isPaddle){
    const hasOrder=Object.hasOwn(envelope,'orderId');
-   if(!config.connectIP||!config.caPem||!exact(envelope,envelope.action==='paddle_start'?['action','quote','orderId','locale']:hasOrder?['action','quote','orderId']:['action','quote'])||!envelope.quote||envelope.quote.method!=='paddle'||!HEX.test(envelope.quote.quoteDigest)||hasOrder&&!id(envelope.orderId)||envelope.action==='paddle_prepare'&&hasOrder||(envelope.action==='paddle_ack'||envelope.action==='paddle_start'||envelope.action==='paddle_invoice'||envelope.action==='paddle_portal'||envelope.action==='paddle_refund_status')&&!hasOrder||envelope.action==='paddle_start'&&!['ar','en'].includes(envelope.locale))fail('BROKER_REQUEST_INVALID',400);
+   if(!config.connectIP||!config.caPem||!exact(envelope,envelope.action==='paddle_credit_note'?['action','quote','orderId','refundId']:envelope.action==='paddle_start'?['action','quote','orderId','locale']:hasOrder?['action','quote','orderId']:['action','quote'])||!envelope.quote||envelope.quote.method!=='paddle'||!HEX.test(envelope.quote.quoteDigest)||hasOrder&&!id(envelope.orderId)||envelope.action==='paddle_prepare'&&hasOrder||(envelope.action==='paddle_ack'||envelope.action==='paddle_start'||envelope.action==='paddle_invoice'||envelope.action==='paddle_portal'||envelope.action==='paddle_refund_status'||envelope.action==='paddle_credit_note')&&!hasOrder||envelope.action==='paddle_credit_note'&&!id(envelope.refundId)||envelope.action==='paddle_start'&&!['ar','en'].includes(envelope.locale))fail('BROKER_REQUEST_INVALID',400);
    const {quoteDigest,...q}=envelope.quote;
    if(academyQuoteDigest(q)!==quoteDigest)fail('BROKER_REQUEST_INVALID',400);
   }else if(!allowed(envelope,['action','quote','orderId','bankAccountId','proof'])||!actions.has(envelope.action)||!envelope.quote||typeof envelope.quote!=='object'||!HEX.test(envelope.quote.quoteDigest)||envelope.quote.product!=='academy-membership-v1'||envelope.orderId!==undefined&&!id(envelope.orderId)||envelope.bankAccountId!==undefined&&!id(envelope.bankAccountId)||envelope.proof!==undefined&&envelope.action!=='proof')fail('BROKER_REQUEST_INVALID',400);
@@ -174,9 +178,13 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
   }
   if(isPaddle){
    const d=parsed?.data;
+   if(envelope.action==='paddle_credit_note'){
+    if(envelope.quote.environment!=='live'||!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,['orderId','quoteDigest','refundId','creditNoteUrl'])||d.orderId!==envelope.orderId||d.quoteDigest!==envelope.quote.quoteDigest||d.refundId!==envelope.refundId||!checkedPaddleCreditNoteUrl(d.creditNoteUrl))fail('BROKER_RESPONSE_INVALID');
+    return d;
+   }
    if(envelope.action==='paddle_refund_status'){
     const r=d?.refund;
-    if(envelope.quote.environment!=='live'||!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,['orderId','quoteDigest','paidMinor','refund'])||d.orderId!==envelope.orderId||d.quoteDigest!==envelope.quote.quoteDigest||typeof d.paidMinor!=='string'||! /^[1-9][0-9]{0,9}$/.test(d.paidMinor)||!exact(r,Object.hasOwn(r??{},'reference')?['completedMinor','full','reference']:['completedMinor','full'])||typeof r.completedMinor!=='string'||! /^(0|[1-9][0-9]{0,9})$/.test(r.completedMinor)||Number(r.completedMinor)>Number(d.paidMinor)||typeof r.full!=='boolean'||r.full!==(r.completedMinor===d.paidMinor)||Number(r.completedMinor)>0&&(typeof r.reference!=='string'||!/^paddle-[a-f0-9]{64}$/.test(r.reference)))fail('BROKER_RESPONSE_INVALID');
+    if(envelope.quote.environment!=='live'||!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,['orderId','quoteDigest','paidMinor','refund','creditNotes'])||!Array.isArray(d.creditNotes)||d.creditNotes.length>50||d.creditNotes.some(n=>!exact(n,['id','amountMinor','currency'])||!id(n.id)||typeof n.amountMinor!=='string'||! /^[1-9][0-9]{0,9}$/.test(n.amountMinor)||n.currency!==envelope.quote.currency)||d.orderId!==envelope.orderId||d.quoteDigest!==envelope.quote.quoteDigest||typeof d.paidMinor!=='string'||! /^[1-9][0-9]{0,9}$/.test(d.paidMinor)||!exact(r,Object.hasOwn(r??{},'reference')?['completedMinor','full','reference']:['completedMinor','full'])||typeof r.completedMinor!=='string'||! /^(0|[1-9][0-9]{0,9})$/.test(r.completedMinor)||Number(r.completedMinor)>Number(d.paidMinor)||typeof r.full!=='boolean'||r.full!==(r.completedMinor===d.paidMinor)||Number(r.completedMinor)>0&&(typeof r.reference!=='string'||!/^paddle-[a-f0-9]{64}$/.test(r.reference)))fail('BROKER_RESPONSE_INVALID');
     return d;
    }
    if(envelope.action==='paddle_portal'){
