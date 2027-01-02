@@ -26,7 +26,7 @@ import {activationReview,contentScheduleView,contentSchedulePreview,scheduleCont
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
 import {syncPaddleCatalog} from './v2/paddle-catalog-sync.mjs'
 import {academyBillingNoticeMessages} from './v2/billing-reminders.mjs';
-import {studentPayments,ownerPaymentSettings,academyCheckoutAction,academyPaddleCheckoutAction,academyPaddleInvoice,academyPaddlePortal,publicPaymentPricing} from './v2/payment-checkout.mjs'
+import {studentPayments,ownerPaymentSettings,academyCheckoutAction,academyPaddleCheckoutAction,academyPaddleInvoice,academyPaddlePortal,academyPaddleRefundStatus,publicPaymentPricing} from './v2/payment-checkout.mjs'
 import {renderStudentPayments,renderOwnerPaymentSettings,renderAcademyInvoice,academyPaymentScript} from './v2/payment-ui.mjs'
 import {renderActivation,renderSubscription,renderOwnerSubscriptions,renderStudentControls,releaseControlScript} from './v2/release-control-ui.mjs'
 import {ownNotes,saveStudyGoal,referenceAccess,scopedReferenceMark,studyToolsAccess,certificateState,issueActiveCertificate} from './v2/study-tools.mjs'
@@ -457,6 +457,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
     return controlPage('Academy invoice',renderAcademyInvoice(v.invoice,locale));
    }
    if(!post||url.searchParams.size!==0||(path==='api/v2/payments/proof')!==(body.action==='proof'))fail('PAYMENT_ACTION_INVALID',400);
+   if(body.action==='paddle_refund_status'){if(Object.keys(body).sort().join(',')!=='action,orderId')fail('PAYMENT_ACTION_INVALID',400);return json({success:true,data:await academyPaddleRefundStatus(db,id,body.orderId)});}
    const isPaddle=['paddle_prepare','paddle_start','paddle_status'].includes(body.action);
    const v=isPaddle?await academyPaddleCheckoutAction(db,id,{...body,action:body.action.slice(7)},{now}):await academyCheckoutAction(db,id,body,{now});
    return json({success:true,data:v});

@@ -169,8 +169,14 @@ export async function acceptVerifiedAcademyRefund(db,uid,oid,digest,evidence){
  const r=await db.withTransaction(async tx=>{
   const row=await order(tx,oid);if(!row||row.uid!==uid||row.quote_digest!==digest)fail('PAYMENT_REFUND_MISMATCH');
   const q=quoteFromRow(row);
-  if(q.method==='paddle')fail('PADDLE_REFUND_REVIEW');
-  if(!integer(completed,0,q.amountMinor)||evidence.full!==(completed===q.amountMinor))fail('PAYMENT_REFUND_MISMATCH');
+  let paid=q.amountMinor;
+  if(q.method==='paddle'){
+   const receipt=await tx.prepare('SELECT * FROM v2_payment_receipts WHERE order_id=?').bind(oid).first();
+   if(!receipt||receipt.method!=='paddle'||receipt.environment!=='live'||receipt.quote_digest!==digest)fail('PADDLE_REFUND_REVIEW');
+   paid=Number(receipt.amount_minor);
+   if(!integer(paid,1,2000000000))fail('PADDLE_REFUND_REVIEW');
+  }
+  if(!integer(completed,0,paid)||evidence.full!==(completed===paid))fail('PAYMENT_REFUND_MISMATCH');
   if(completed===0)return {recorded:false,full:false};
   const previous=await tx.prepare('SELECT completed_minor,"full",reference FROM v2_payment_refunds WHERE order_id=? ORDER BY completed_minor DESC LIMIT 1').bind(oid).first();
   if(previous&&Number(previous.completed_minor)>completed)fail('PAYMENT_REFUND_STALE');

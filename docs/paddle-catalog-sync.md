@@ -15,3 +15,5 @@ The public Live Paddle customer portal is configured by the Cloud owner and expo
 The Academy portal button remains hidden until ACADEMY_PADDLE_PORTAL_ENABLED=true and the Cloud owner has configured the live portal after QA.
 
 Academy fixed-term paid expiry reminders: local deduplicated notification records on the exact active paid assignment within 72h. The worker is default-off. Existing Academy identities do not record email ownership verification; personalised expiry emails must remain off pending a verified-address workflow and approved mail delivery integration.
+
+Signed Paddle refund status uses cumulative approved provider evidence and exact stored actual gross; partial refunds preserve access and full refunds use the existing exact-current-grant rollback logic. Academy refund reconciliation remains disabled until ACADEMY_PADDLE_REFUNDS_ENABLED is explicitly enabled after QA.

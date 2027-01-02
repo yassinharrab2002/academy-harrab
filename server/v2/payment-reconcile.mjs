@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {brokerConfig,createAcademyBrokerClient} from './payment-broker.mjs';
-import {academyCheckoutAction,academyPaddleCheckoutAction} from './payment-checkout.mjs';
+import {academyCheckoutAction,academyPaddleCheckoutAction,academyPaddleRefundStatus} from './payment-checkout.mjs';
 /** Bounded read-only-to-provider reconciliation. Never start, capture, confirm,
  * cancel, or submit proof from a scheduled wake. Local receipt/grant/ack are idempotent.
  */
@@ -20,7 +20,7 @@ export async function reconcileAcademyPayments(db,{makeBroker=()=>createAcademyB
   let delay=120,attempts=0;
   try{
    if((await db.prepare('SELECT enabled FROM v2_payment_policy WHERE singleton').first())?.enabled!==true){disabled=true;delay=60;continue;}
-   const result=row.method==='paddle'?await academyPaddleCheckoutAction(db,row.uid,{action:'status',orderId:row.order_id},{broker}):await academyCheckoutAction(db,row.uid,{action:row.fulfilled?'refund-status':'status',orderId:row.order_id},{broker});
+   const result=row.method==='paddle'&&row.fulfilled&&process.env.ACADEMY_PADDLE_REFUNDS_ENABLED==='true'?await academyPaddleRefundStatus(db,row.uid,row.order_id,{broker}):row.method==='paddle'?await academyPaddleCheckoutAction(db,row.uid,{action:'status',orderId:row.order_id},{broker}):await academyCheckoutAction(db,row.uid,{action:row.fulfilled?'refund-status':'status',orderId:row.order_id},{broker});
    checked++;delay=result.state==='fulfilled'&&result.brokerAcknowledged===false?120:result.state==='fulfilled'||row.fulfilled?3600:result.state==='review'||result.state==='receipt_verified'?300:120;
   }catch{failed++;attempts=Math.min(16,Number(row.attempts||0)+1);delay=Math.min(3600,60*2**attempts);}
   finally{

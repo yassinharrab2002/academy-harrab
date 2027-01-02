@@ -280,3 +280,13 @@ test('Academy paid expiry notice window is 72 hours and default off',async()=>{
  assert.equal(academyReminderDue(start+72*3600,start),true);assert.equal(academyReminderDue(start+72*3600+1,start),false);assert.equal(academyReminderDue(start,start),false);
  assert.deepEqual(await queueAcademyBillingNotices(null,start,{}),{queued:0,disabled:true});
 });
+
+test('Paddle refund full classification follows actual gross rather than listed plan',async()=>{
+ const db=fixture({taxInclusive:false,taxRate:1500});db.state.policy.paddle_enabled=true;db.state.policy.paddle_automatic_fulfillment=true;
+ const q=await prepare(db,uid,'paddle');
+ const r=receiptFor(q,{amountMinor:1481,providerSubtotalMinor:1234,providerTaxMinor:247,providerInvoiceNumber:'INV-123',providerTransactionId:'txn_'+'a'.repeat(26)});
+ await academyPaymentSettlementAdapter(db,async()=>r)(null);
+ await assert.rejects(acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1234',full:true,reference:'paddle-test'}));
+ const partial=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1234',full:false,reference:'paddle-test'});assert.equal(partial.accessChanged,false);
+ const full=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1481',full:true,reference:'paddle-full'});assert.equal(full.full,true);assert.equal(full.accessChanged,true);
+});
