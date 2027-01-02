@@ -42,7 +42,7 @@ try{
  const cookie=await login(options.ADMIN_EMAIL)
  const r=await get('api/admin/database',cookie)
  assert.equal(r.status,200)
- assert.equal((await r.json()).migrations,12)
+ assert.equal((await r.json()).migrations,18)
  const adminPayments=await get('admin/v2/payments?lang=en',cookie);assert.equal(adminPayments.status,200);assert.match(await adminPayments.text(),/Not configured/);assert.doesNotMatch(await (await get('account/payment-invoice?orderId=academy-00000000-0000-0000-0000-000000000001')).text(),/Paid</);
  const security=await get('admin/product/security?lang=en',cookie);assert.equal(security.status,200);const securityHtml=await security.text();assert.match(securityHtml,/<td>Invalid details<\/td><td>1<\/td>/);assert.match(securityHtml,/<td>Successful sign-ins<\/td><td>1<\/td>/);assert.doesNotMatch(securityHtml,/fake-observation@example.invalid/);
  const health=await get('admin/product/health?lang=en',cookie);assert.equal(health.status,200);assert.match(await health.text(),/Database footprint/);

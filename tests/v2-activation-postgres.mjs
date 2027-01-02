@@ -16,7 +16,8 @@ import {saveEnrollmentReview} from '../server/v2/enrollment-review.mjs';
 import {reviewRelease} from '../server/v2/release-candidate.mjs';
 import {saveCurriculumDraft} from '../server/v2/curriculum-draft.mjs';
 import {activationReview,scheduleContentRelease,executeDueContentSchedule,contentScheduleView} from '../server/v2/activation.mjs';
-import {prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
+import {queueAcademyBillingNotices,academyBillingNoticeMessages} from '../server/v2/billing-reminders.mjs';
+import {prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,acceptVerifiedAcademyRefund,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
 const url=new URL(process.env.TEST_DATABASE_URL||'');
 if(!/^\/academy_test_[a-z0-9_]+$/.test(url.pathname))throw Error('Use a disposable isolated academy_test_ database');
 const pool=await openDatabase(url.href,process.env.TEST_BOOTSTRAP_URL),db=adapter(pool),dir=await mkdtemp(join(tmpdir(),'academy-v2-release-'));
@@ -25,15 +26,16 @@ try{
  assert.equal((await pool.query('SELECT count(*) n FROM users')).rows[0].n,0);
  await setupOwner(pool,'owner@example.test',password);
  const owner=(await pool.query("SELECT uid FROM identities WHERE email='owner@example.test'")).rows[0].uid;
- await pool.query("INSERT INTO users(id,email,joined,plan,expires) VALUES('paid','paid@example.test',$1,'legacy',$2),('native','native@example.test',$1,'',0),('student','student@example.test',$1,'',0),('other','other@example.test',$1,'',0)",[clock,clock+100000]);
+ await pool.query("INSERT INTO users(id,email,joined,plan,expires) VALUES('paid','paid@example.test',$1,'legacy',$2),('native','native@example.test',$1,'',0),('student','student@example.test',$1,'',0),('other','other@example.test',$1,'',0),('paddle-student','paddle-student@example.test',$1,'',0)",[clock,clock+100000]);
  await pool.query("INSERT INTO records VALUES('plan','legacy',$1)",[JSON.stringify({name:'Legacy',active:true,days:30,minutes:30,currency:'MAD',price:100,description:'Original plan'})]);
  const imp=await curriculumImport(db,owner,course);await curriculumImport(db,owner,course,{sourceDigest:imp.sourceDigest,assignments:[0],reason:'Preserve actual fixture curriculum'});
  const track=(await pool.query("SELECT id FROM v2_curriculum_nodes WHERE kind='track'")).rows[0].id;
  const settings={revision:0,registration:'open',availability:'available',catalog:'visible',defaultLocale:'en',noticeAr:'',noticeEn:'Fixture',reason:'Activate fixture'};
  await savePlatformSettings(db,owner,settings);
  const native=await saveCommercialDraft(db,owner,{action:'create',name:'Native',description:'Owner approved plan',currency:'MAD',price:'25.00',durationDays:30,reason:'Native fixture'});
+ const paddlePlan=await saveCommercialDraft(db,owner,{action:'create',name:'Paddle fixture',description:'Paddle isolated test only',currency:'USD',price:'12.34',durationDays:30,reason:'Paddle test fixture'});
  const planId=native.id;assert.match(planId,/^v2-/);
- for(const p of [null,'legacy',planId]){const profile=defaultDraft(p);profile.tracks=[track];profile.features.catalog=true;profile.features.lesson_read=true;for(const feature of ['lab','drafts','notes','exams'])profile.features[feature]=true;profile.limits={dailyMinutes:15,monthlyMinutes:450,examAttempts:2};await saveDraftPolicy(db,owner,{profile,reason:'Fixture policy'},[{id:track}])}
+ for(const p of [null,'legacy',planId,paddlePlan.id]){const profile=defaultDraft(p);profile.tracks=[track];profile.features.catalog=true;profile.features.lesson_read=true;for(const feature of ['lab','drafts','notes','exams'])profile.features[feature]=true;profile.limits={dailyMinutes:15,monthlyMinutes:450,examAttempts:2};await saveDraftPolicy(db,owner,{profile,reason:'Fixture policy'},[{id:track}])}
  await saveEnrollmentReview(db,owner,{action:'save',uid:'paid',revision:0,profileKey:'plan:legacy',mode:'preserve_existing',reason:'Preserve paid'},clock);
  await saveEnrollmentReview(db,owner,{action:'save',uid:'native',revision:0,profileKey:'plan:'+planId,mode:'start_on_activation',reason:'Native reviewed'},clock);
  const review=await reviewRelease(db,owner,course);assert.equal(review.ready,true,JSON.stringify(review.blockers));
@@ -171,6 +173,28 @@ try{
  await assert.rejects(pool.query('UPDATE v2_payment_receipts SET amount_minor=1 WHERE order_id=$1',[quote.id]),/immutable/);
  await assert.rejects(pool.query('UPDATE v2_payment_fulfillments SET resulting_expiry=1 WHERE order_id=$1',[quote.id]),/immutable/);
  console.log('ACADEMY_PAYMENT_SYNTHETIC_POSTGRES_CONCURRENT_REPLAY_OK');
- const schema=await pool.query('SELECT count(*) n FROM schema_history');assert.equal(schema.rows[0].n,12);
+ // Disposable fixture only: verify default-off owner guard, then grant a synthetic exact Paddle receipt.
+ const gates=(await pool.query('SELECT paddle_enabled,paddle_automatic_fulfillment FROM v2_payment_policy')).rows[0];
+ assert.deepEqual(gates,{paddle_enabled:false,paddle_automatic_fulfillment:false});
+ await assert.rejects(pool.query("UPDATE v2_payment_policy SET paddle_enabled=true,paddle_automatic_fulfillment=true WHERE singleton"),e=>e.code==='23514');
+ await pool.query("INSERT INTO v2_paddle_owner_policy_audit(revision,actor,checkout_enabled,fulfillment_enabled,catalog_digest,reason) VALUES(1,$1,true,true,$2,'Synthetic isolated PostgreSQL test')",[owner,'a'.repeat(64)]);
+ await pool.query("UPDATE v2_payment_policy SET paddle_enabled=true,paddle_automatic_fulfillment=true,paddle_policy_revision=1 WHERE singleton");
+ await call('api/v2/subscription','paddle-student',{planId:paddlePlan.id,revision:0,action:'request'});
+ const paddleQuote=await prepareAcademyPaymentOrder(db,'paddle-student',{requestRevision:1,method:'paddle'});
+ assert.equal(paddleQuote.amountMinor,1234);assert.equal(paddleQuote.taxMinor,0);
+ const paddleReceipt={product:ACADEMY_PAYMENT_PRODUCT,orderId:paddleQuote.id,uid:'paddle-student',quoteDigest:paddleQuote.quoteDigest,method:'paddle',environment:'live',amountMinor:1481,currency:'USD',brokerReceiptId:'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb',providerTransactionId:'txn_'+'a'.repeat(26),providerSubtotalMinor:1234,providerTaxMinor:247,providerInvoiceNumber:'INV-SYNTHETIC'};
+ const paddleGrant=await academyPaymentSettlementAdapter(db,async()=>paddleReceipt)(null);
+ assert.equal(paddleGrant.fulfilled,true);
+ const due=Number(paddleGrant.expires)-72*3600;
+ assert.ok((await queueAcademyBillingNotices(db,due,{ACADEMY_BILLING_REMINDERS_ENABLED:'true'})).queued>=1);
+ assert.equal((await queueAcademyBillingNotices(db,due,{ACADEMY_BILLING_REMINDERS_ENABLED:'true'})).queued,0);
+ assert.equal((await academyBillingNoticeMessages(db,'paddle-student','en',due)).length,1);
+ await assert.rejects(acceptVerifiedAcademyRefund(db,'paddle-student',paddleQuote.id,paddleQuote.quoteDigest,{completedMinor:'1234',full:true,reference:'paddle-synthetic'}));
+ assert.equal((await acceptVerifiedAcademyRefund(db,'paddle-student',paddleQuote.id,paddleQuote.quoteDigest,{completedMinor:'1234',full:false,reference:'paddle-partial'})).accessChanged,false);
+ const full=await acceptVerifiedAcademyRefund(db,'paddle-student',paddleQuote.id,paddleQuote.quoteDigest,{completedMinor:'1481',full:true,reference:'paddle-full'});assert.equal(full.full,true);assert.equal(full.accessChanged,true);
+ assert.equal((await academyBillingNoticeMessages(db,'paddle-student','en',due)).length,0);
+ assert.equal((await pool.query("SELECT count(*) n FROM v2_student_assignments WHERE uid='paddle-student'")).rows[0].n,0);
+ console.log('ACADEMY_PADDLE_REAL_POSTGRES_GROSS_REFUND_REMINDER_OK');
+ const schema=await pool.query('SELECT count(*) n FROM schema_history');assert.equal(schema.rows[0].n,18);
  console.log('ACADEMY_V2_REAL_POSTGRES_16_ACTIVATION_SUBSCRIPTION_RENEWAL_ROTATION_OK');
 }finally{await pool.end();await rm(dir,{recursive:true,force:true})}

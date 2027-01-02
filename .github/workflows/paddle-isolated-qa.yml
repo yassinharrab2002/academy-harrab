@@ -1,0 +1,43 @@
+name: Academy isolated Paddle acceptance
+on:
+  push:
+    branches:
+      - feature/academy-paddle-catalog-20270102
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  academy-billing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: synthetic-ci-admin-only
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Syntax and synthetic payment policy tests
+        run: |
+          npm run check
+          node --test tests/v2-payments.test.mjs tests/v2-billing-email.test.mjs tests/v2-paddle-catalog.test.mjs
+      - name: Create disposable non-admin Academy database role
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -X -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE academy_qa LOGIN PASSWORD 'synthetic-ci-runtime-only' NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS"
+          docker exec "${{ job.services.postgres.id }}" psql -X -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE academy_test_billing OWNER academy_qa TEMPLATE template0"
+      - name: Real PostgreSQL payment, refund, and expiry reminder acceptance
+        env:
+          TEST_DATABASE_URL: postgresql://academy_qa:synthetic-ci-runtime-only@127.0.0.1:55432/academy_test_billing
+        run: node tests/v2-activation-postgres.mjs

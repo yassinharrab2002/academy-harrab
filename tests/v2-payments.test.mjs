@@ -314,3 +314,9 @@ test('unknown Paddle outcome, wrong digest or a local receipt never closes reque
  await assert.rejects(academyPaddleCheckoutAction(db,uid,{action:'cancel',orderId:q.id},{broker:async()=>({orderId:null,quoteDigest:q.quoteDigest,state:'cancelled'})}));
  assert.equal(db.state.requests[uid].state,'pending');assert.deepEqual(db.state.closures,{});
 });
+
+test('Academy provider preference is strictly data-only',async()=>{
+ const {readBillingPreferenceInput}=await import('../server/v2/billing-preferences.mjs');
+ assert.deepEqual(readBillingPreferenceInput({provider:'paddle',revision:0}),{provider:'paddle',revision:0});
+ assert.equal(readBillingPreferenceInput({provider:'paddle',revision:0,card:'not allowed'}),null);assert.equal(readBillingPreferenceInput({provider:'unknown',revision:0}),null);
+});

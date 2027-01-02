@@ -25,6 +25,7 @@ import {renderSupport,supportScript} from './v2/support-ui.mjs'
 import {activationReview,contentScheduleView,contentSchedulePreview,scheduleContentRelease,cancelContentSchedule,executeDueContentSchedule} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
 import {syncPaddleCatalog} from './v2/paddle-catalog-sync.mjs'
+import {academyBillingPreference} from './v2/billing-preferences.mjs';
 import {ownerAcademyPaddlePolicy} from './v2/paddle-owner-policy.mjs';
 import {academyBillingEmailState,changeAcademyBillingEmail,renderAcademyBillingEmail} from './v2/billing-email.mjs';
 import {academyBillingNoticeMessages} from './v2/billing-reminders.mjs';
@@ -478,6 +479,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
     return controlPage('Academy invoice',renderAcademyInvoice(v.invoice,locale));
    }
    if(!post||url.searchParams.size!==0||(path==='api/v2/payments/proof')!==(body.action==='proof'))fail('PAYMENT_ACTION_INVALID',400);
+   if(body.action==='save_billing_preference'){if(Object.keys(body).sort().join(',')!=='action,provider,revision')fail('PAYMENT_ACTION_INVALID',400);return json({success:true,data:await academyBillingPreference(db,id,{provider:body.provider,revision:body.revision})});}
    if(body.action==='paddle_refund_status'){if(Object.keys(body).sort().join(',')!=='action,orderId')fail('PAYMENT_ACTION_INVALID',400);return json({success:true,data:await academyPaddleRefundStatus(db,id,body.orderId)});}
    const isPaddle=['paddle_prepare','paddle_start','paddle_status','paddle_cancel'].includes(body.action);
    const v=isPaddle?await academyPaddleCheckoutAction(db,id,{...body,action:body.action.slice(7)},{now}):await academyCheckoutAction(db,id,body,{now});
@@ -503,7 +505,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
    const v=post?await requestSubscription(db,id,body,now):await subscriptionState(db,id,now);
    if(post)return json({success:true,data:v});if(path.startsWith('api/'))return json(v);
    const payments=await studentPayments(db,id);
-   return controlPage('My membership',renderSubscription({...v,payments},locale)+renderStudentPayments(v,payments,locale)+(process.env.ACADEMY_BILLING_EMAIL_ENABLED==='true'?'<p><a class="btn" href="/account/billing-email">'+(locale==='en'?'Verify billing email':'تأكيد بريد الاشتراك')+'</a></p>':''));
+   return controlPage('My membership',renderSubscription({...v,payments},locale)+renderStudentPayments(v,{...payments,preference:await academyBillingPreference(db,id)},locale)+(process.env.ACADEMY_BILLING_EMAIL_ENABLED==='true'?'<p><a class="btn" href="/account/billing-email">'+(locale==='en'?'Verify billing email':'تأكيد بريد الاشتراك')+'</a></p>':''));
   }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(path==='api/v2/subscription')fail('SUBSCRIPTION_RUNTIME_UNAVAILABLE',503);

@@ -21,3 +21,5 @@ Signed Paddle refund status uses cumulative approved provider evidence and exact
 Approved refund status includes opaque credit-note references. Each original credit note requires authenticated student ownership and the exact local payment, then an independently checked Paddle refund PDF through the signed broker.
 
 Academy Paddle checkout/fulfillment controls now have their own owner CAS revision and password/MFA audit. Enabling requires the exact current published catalog digest and a signed central readiness response, independently of the existing legacy payment policy. Local and central release-ready flags remain off pending QA.
+
+Students may save a provider preference independently of payment approval; the existing exact-request cancellation and admission rules still apply. No payment details or card data are stored.
