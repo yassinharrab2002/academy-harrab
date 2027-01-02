@@ -25,7 +25,7 @@ import {renderSupport,supportScript} from './v2/support-ui.mjs'
 import {activationReview,contentScheduleView,contentSchedulePreview,scheduleContentRelease,cancelContentSchedule,executeDueContentSchedule} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
 import {syncPaddleCatalog} from './v2/paddle-catalog-sync.mjs'
-import {studentPayments,ownerPaymentSettings,academyCheckoutAction,publicPaymentPricing} from './v2/payment-checkout.mjs'
+import {studentPayments,ownerPaymentSettings,academyCheckoutAction,academyPaddleCheckoutAction,publicPaymentPricing} from './v2/payment-checkout.mjs'
 import {renderStudentPayments,renderOwnerPaymentSettings,renderAcademyInvoice,academyPaymentScript} from './v2/payment-ui.mjs'
 import {renderActivation,renderSubscription,renderOwnerSubscriptions,renderStudentControls,releaseControlScript} from './v2/release-control-ui.mjs'
 import {ownNotes,saveStudyGoal,referenceAccess,scopedReferenceMark,studyToolsAccess,certificateState,issueActiveCertificate} from './v2/study-tools.mjs'
@@ -446,7 +446,9 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
     return controlPage('Academy invoice',renderAcademyInvoice(v.invoice,locale));
    }
    if(!post||url.searchParams.size!==0||(path==='api/v2/payments/proof')!==(body.action==='proof'))fail('PAYMENT_ACTION_INVALID',400);
-   const v=await academyCheckoutAction(db,id,body,{now});return json({success:true,data:v});
+   const isPaddle=['paddle_prepare','paddle_start','paddle_status'].includes(body.action);
+   const v=isPaddle?await academyPaddleCheckoutAction(db,id,{...body,action:body.action.slice(7)},{now}):await academyCheckoutAction(db,id,body,{now});
+   return json({success:true,data:v});
   }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(['admin/v2/activation','api/admin/v2/activation','admin/v2/subscriptions','api/admin/v2/subscriptions'].includes(path)){

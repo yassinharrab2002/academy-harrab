@@ -7,7 +7,7 @@ const fail=(code,status=409)=>{throw new DraftPolicyError(code,status)};
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const uidOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,90}$/.test(x);
 const orderOK=x=>typeof x==='string'&&/^academy-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
-const policy=tx=>tx.prepare('SELECT enabled,automatic_fulfillment,environment,tax_rate_basis_points,tax_inclusive,revision FROM v2_payment_policy WHERE singleton FOR SHARE').first();
+const policy=tx=>tx.prepare('SELECT enabled,automatic_fulfillment,environment,tax_rate_basis_points,tax_inclusive,revision,paddle_enabled FROM v2_payment_policy WHERE singleton FOR SHARE').first();
 function policyView(p,available){if(!p)fail('PAYMENT_POLICY_UNAVAILABLE',503);return {enabled:p.enabled===true,automaticFulfillment:p.automatic_fulfillment===true,environment:p.environment,taxRateBasisPoints:Number(p.tax_rate_basis_points),taxInclusive:p.tax_inclusive===true,revision:Number(p.revision),brokerAvailable:available===true};}
 export async function ownerPaymentSettings(db,owner,input=null){
  return (input?withOwnerStepUp(owner,run):run());
@@ -63,9 +63,9 @@ async function closeAcademyOrder(db,uid,q,bid){
 export async function publicPaymentPricing(db){const p=policyView(await policy(db),!!brokerConfig());return p.enabled&&p.automaticFulfillment&&p.environment==='live'&&p.brokerAvailable?{available:true,taxRateBasisPoints:p.taxRateBasisPoints,taxInclusive:p.taxInclusive}:{available:false};}
 export async function studentPayments(db,uid){
  if(!uidOK(uid))fail('PAYMENT_STUDENT_UNAVAILABLE',403);
- const p=policyView(await policy(db),!!brokerConfig());
+ const rawPolicy=await policy(db),p=policyView(rawPolicy,!!brokerConfig()),paddleAvailable=rawPolicy?.paddle_enabled===true;
  const {results}=await db.prepare('SELECT o.*,r.amount_minor AS paid_minor,r.order_id AS received,f.resulting_expiry,c.state AS closed,(SELECT max(rr.completed_minor) FROM v2_payment_refunds rr WHERE rr.order_id=o.id) AS refunded_minor,(SELECT outcome FROM v2_payment_refund_resolutions rr WHERE rr.order_id=o.id) AS refund_outcome FROM v2_payment_orders o LEFT JOIN v2_payment_receipts r ON r.order_id=o.id LEFT JOIN v2_payment_fulfillments f ON f.order_id=o.id LEFT JOIN v2_payment_closures c ON c.order_id=o.id WHERE o.uid=? ORDER BY o.created_at DESC,o.id LIMIT 20').bind(uid).all();
- return {enabled:p.enabled&&p.brokerAvailable,environment:p.environment,taxRateBasisPoints:p.taxRateBasisPoints,taxInclusive:p.taxInclusive,orders:results.map(r=>({id:r.id,method:r.method,currency:r.currency,amountMinor:Number(r.paid_minor??r.amount_minor),requestRevision:Number(r.request_revision),status:Number(r.refunded_minor)===Number(r.paid_minor??r.amount_minor)?'refunded':r.closed==='cancelled'?'cancelled':r.resulting_expiry?'fulfilled':r.received?'receipt_verified':'awaiting_payment',expires:Number(r.resulting_expiry||0),refundedMinor:Number(r.refunded_minor||0),refundOutcome:r.refund_outcome??null,createdAt:new Date(r.created_at).toISOString()}))};
+ return {enabled:p.enabled&&p.brokerAvailable,paddleEnabled:p.enabled&&p.brokerAvailable&&paddleAvailable,environment:p.environment,taxRateBasisPoints:p.taxRateBasisPoints,taxInclusive:p.taxInclusive,orders:results.map(r=>({id:r.id,method:r.method,currency:r.currency,amountMinor:Number(r.paid_minor??r.amount_minor),requestRevision:Number(r.request_revision),status:Number(r.refunded_minor)===Number(r.paid_minor??r.amount_minor)?'refunded':r.closed==='cancelled'?'cancelled':r.resulting_expiry?'fulfilled':r.received?'receipt_verified':'awaiting_payment',expires:Number(r.resulting_expiry||0),refundedMinor:Number(r.refunded_minor||0),refundOutcome:r.refund_outcome??null,createdAt:new Date(r.created_at).toISOString()}))};
 }
 const localActions=new Set(['options','start','status','confirm','cancel','proof','invoice','refund-status']);
 /** Invoked only by Academy's authenticated routes. uid is session-derived; browser values never define a quote. */

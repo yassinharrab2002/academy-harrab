@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {academyQuoteDigest,matchAcademyReceipt,prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,fulfillAcceptedAcademyPayment,acceptVerifiedAcademyRefund,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
 import {snapshotDigest} from '../server/v2/release-candidate.mjs';
 import {defaultDraft} from '../server/v2/entitlements.mjs';
+import {renderStudentPayments,academyPaymentScript} from '../server/v2/payment-ui.mjs';
 import {checkedPaddleCustomerUrl} from '../server/v2/payment-broker.mjs';
 import {academyCheckoutAction} from '../server/v2/payment-checkout.mjs';
 import {reconcileAcademyPayments} from '../server/v2/payment-reconcile.mjs';
@@ -231,4 +232,10 @@ test('Paddle link is fixed to the dedicated checkout origin and single-use ticke
  assert.equal(checkedPaddleCustomerUrl('https://checkout.harrab-cloud.space/paddle/live#'+hash,'sandbox'),false);
  assert.equal(checkedPaddleCustomerUrl('https://checkout.harrab-cloud.space.evil.example/paddle/live#'+hash,'live'),false);
  assert.equal(checkedPaddleCustomerUrl('https://checkout.harrab-cloud.space/paddle/live?key=1#'+hash,'live'),false);
+});
+
+test('Paddle appears only when Academy gate permits it; payments script parses',()=>{
+ const membership={request:{state:'pending',plan_id:'p'},revision:1,plans:[{id:'p',name:'Plan',price:10,currency:'USD',days:30}]};
+ const off=renderStudentPayments(membership,{enabled:true,paddleEnabled:false,orders:[],environment:'live'},'en');const on=renderStudentPayments(membership,{enabled:true,paddleEnabled:true,orders:[],environment:'live'},'en');
+ assert.ok(!off.includes('paddle_prepare'));assert.ok(on.includes('paddle_prepare'));assert.doesNotThrow(()=>new Function(academyPaymentScript));
 });
