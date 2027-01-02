@@ -123,7 +123,7 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
 
 /** Internal dedicated Paddle flow. The default-off local gate prevents starting it until provider acceptance. */
 export async function academyPaddleCheckoutAction(db,uid,input,{broker=null,now=Math.floor(Date.now()/1000)}={}){
- if(!uidOK(uid)||!input||!['prepare','status'].includes(input.action))fail('PAYMENT_ACTION_INVALID',400);
+ if(!uidOK(uid)||!input||!['prepare','start','status'].includes(input.action))fail('PAYMENT_ACTION_INVALID',400);
  const config=await db.prepare('SELECT enabled,paddle_enabled,paddle_automatic_fulfillment,environment FROM v2_payment_policy WHERE singleton').first();
  if(config?.enabled!==true||config.paddle_enabled!==true)fail('PADDLE_CHECKOUT_DISABLED',503);
  broker=broker??createAcademyBrokerClient();
@@ -132,12 +132,13 @@ export async function academyPaddleCheckoutAction(db,uid,input,{broker=null,now=
   if(!exact(input,['action','requestRevision']))fail('PAYMENT_ACTION_INVALID',400);
   q=await prepareAcademyPaymentOrder(db,uid,{requestRevision:input.requestRevision,method:'paddle'},now);
  }else{
-  if(!exact(input,['action','orderId'])||!orderOK(input.orderId))fail('PAYMENT_ACTION_INVALID',400);
+  if(!exact(input,input.action==='start'?['action','orderId','locale']:['action','orderId'])||!orderOK(input.orderId)||input.action==='start'&&!['ar','en'].includes(input.locale))fail('PAYMENT_ACTION_INVALID',400);
   q=quote(await ownOrder(db,uid,input.orderId));
  }
  if(q.method!=='paddle'||config.environment!==q.environment)fail('PAYMENT_ACTION_INVALID',400);
  const link=await ownLink(db,q.id);
- const result=await broker({action:input.action==='prepare'&&!link?'paddle_prepare':'paddle_status',quote:q,...(link?{orderId:link.broker_order_id}:{})});
+ if(input.action==='start'&&!link)fail('PAYMENT_BROKER_ORDER_MISMATCH');
+ const result=await broker({action:input.action==='start'?'paddle_start':input.action==='prepare'&&!link?'paddle_prepare':'paddle_status',quote:q,...(link?{orderId:link.broker_order_id}:{}),...(input.action==='start'?{locale:input.locale}:{})});
  if(result.quoteDigest!==q.quoteDigest||link&&result.orderId!==link.broker_order_id)fail('PAYMENT_BROKER_ORDER_MISMATCH');
  if(result.orderId!==null)await bindBroker(db,uid,q,result.orderId);
  let grant=null,acknowledged=false;
@@ -147,5 +148,5 @@ export async function academyPaddleCheckoutAction(db,uid,input,{broker=null,now=
    try{const ack=await broker({action:'paddle_ack',quote:q,orderId:result.orderId});acknowledged=ack.state==='fulfilled';}catch{/* local record is durable; next check repeats ack */}
   }
  }
- return {orderId:q.id,state:grant?.fulfilled?'fulfilled':grant?.receiptAccepted?'receipt_verified':result.state,method:'paddle',currency:q.currency,listedMinor:q.planAmountMinor,taxDeterminedByProvider:true,...(grant?{accessGranted:grant.fulfilled,expires:grant.expires??null,brokerAcknowledged:acknowledged}:{}),...(result.receipt?{paidMinor:result.receipt.amountMinor,taxMinor:result.receipt.providerTaxMinor,invoiceNumber:result.receipt.providerInvoiceNumber}:{})};
+ return {orderId:q.id,state:grant?.fulfilled?'fulfilled':grant?.receiptAccepted?'receipt_verified':result.state,method:'paddle',currency:q.currency,listedMinor:q.planAmountMinor,taxDeterminedByProvider:true,...(result.approvalUrl?{approvalUrl:result.approvalUrl}:{}),...(grant?{accessGranted:grant.fulfilled,expires:grant.expires??null,brokerAcknowledged:acknowledged}:{}),...(result.receipt?{paidMinor:result.receipt.amountMinor,taxMinor:result.receipt.providerTaxMinor,invoiceNumber:result.receipt.providerInvoiceNumber}:{})};
 }

@@ -107,6 +107,12 @@ export function checkedPayPalApprovalUrl(value,environment){
   return u.href;
  }catch(e){if(e instanceof DraftPolicyError)throw e;fail('BROKER_APPROVAL_URL_INVALID');}
 }
+export function checkedPaddleCustomerUrl(value,environment){
+ try{
+  const u=new URL(value),path=environment==='live'?'/paddle/live':environment==='sandbox'?'/paddle/customer-sandbox':'';
+  return u.protocol==='https:'&&u.hostname==='checkout.harrab-cloud.space'&&!u.port&&!u.username&&!u.password&&u.pathname===path&&!u.search&&/^#[a-f0-9]{64}$/.test(u.hash);
+ }catch{return false}
+}
 export function normalizeAcademyProof(p){
  if(!exact(p,['fileName','mime','base64','senderName','senderBank','transferDate'])||!str(p.fileName,128)||!p.fileName||/[\\/]/.test(p.fileName)||!['image/jpeg','image/png','application/pdf'].includes(p.mime)||typeof p.base64!=='string'||p.base64.length>1400000||!/^[A-Za-z0-9+/]+={0,2}$/.test(p.base64)||!str(p.senderName,120)||!p.senderName.trim()||!str(p.senderBank,120)||!p.senderBank.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(p.transferDate)||!Number.isFinite(Date.parse(p.transferDate))||new Date(p.transferDate).toISOString().slice(0,10)!==p.transferDate)fail('PAYMENT_PROOF_INVALID',400);
  const bytes=Buffer.from(p.base64,'base64');
@@ -128,14 +134,14 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
  if((config.connectIP===undefined)!==(config.caPem===undefined))fail('PAYMENT_BROKER_UNAVAILABLE',503);
  const transport=fetcher??(config.connectIP?createPrivateBrokerTransport(target,config.connectIP,config.caPem):globalThis.fetch);
  return async envelope=>{
-  const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_ack'].includes(envelope?.action);
+  const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_ack','paddle_start'].includes(envelope?.action);
   if(isCatalog){
    const catalog=normalizePaddleCatalog(envelope.catalog);
    if(!exact(envelope,['action','catalog','digest'])||!catalog||paddleCatalogDigest(catalog)!==envelope.digest||!config.connectIP||!config.caPem)fail('BROKER_REQUEST_INVALID',400);
    envelope={action:'paddle_catalog',catalog,digest:envelope.digest};
   }else if(isPaddle){
    const hasOrder=Object.hasOwn(envelope,'orderId');
-   if(!config.connectIP||!config.caPem||!exact(envelope,hasOrder?['action','quote','orderId']:['action','quote'])||!envelope.quote||envelope.quote.method!=='paddle'||!HEX.test(envelope.quote.quoteDigest)||hasOrder&&!id(envelope.orderId)||envelope.action==='paddle_prepare'&&hasOrder||envelope.action==='paddle_ack'&&!hasOrder)fail('BROKER_REQUEST_INVALID',400);
+   if(!config.connectIP||!config.caPem||!exact(envelope,envelope.action==='paddle_start'?['action','quote','orderId','locale']:hasOrder?['action','quote','orderId']:['action','quote'])||!envelope.quote||envelope.quote.method!=='paddle'||!HEX.test(envelope.quote.quoteDigest)||hasOrder&&!id(envelope.orderId)||envelope.action==='paddle_prepare'&&hasOrder||(envelope.action==='paddle_ack'||envelope.action==='paddle_start')&&!hasOrder||envelope.action==='paddle_start'&&!['ar','en'].includes(envelope.locale))fail('BROKER_REQUEST_INVALID',400);
    const {quoteDigest,...q}=envelope.quote;
    if(academyQuoteDigest(q)!==quoteDigest)fail('BROKER_REQUEST_INVALID',400);
   }else if(!allowed(envelope,['action','quote','orderId','bankAccountId','proof'])||!actions.has(envelope.action)||!envelope.quote||typeof envelope.quote!=='object'||!HEX.test(envelope.quote.quoteDigest)||envelope.quote.product!=='academy-membership-v1'||envelope.orderId!==undefined&&!id(envelope.orderId)||envelope.bankAccountId!==undefined&&!id(envelope.bankAccountId)||envelope.proof!==undefined&&envelope.action!=='proof')fail('BROKER_REQUEST_INVALID',400);
@@ -158,7 +164,9 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
   }
   if(isPaddle){
    const d=parsed?.data;
-   if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,Object.hasOwn(d??{},'receipt')?['orderId','quoteDigest','state','receipt']:['orderId','quoteDigest','state'])||d.quoteDigest!==envelope.quote.quoteDigest||!['quoted','reserved','provider_pending','receipt_verified','review','paid','fulfilled'].includes(d.state)||!(id(d.orderId)||d.orderId===null&&d.state==='quoted'&&!Object.hasOwn(envelope,'orderId'))||envelope.orderId!==undefined&&d.orderId!==envelope.orderId)fail('BROKER_RESPONSE_INVALID');
+   if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,Object.hasOwn(d??{},'receipt')?['orderId','quoteDigest','state','receipt']:Object.hasOwn(d??{},'approvalUrl')?['orderId','quoteDigest','state','approvalUrl']:['orderId','quoteDigest','state'])||d.quoteDigest!==envelope.quote.quoteDigest||!['quoted','reserved','provider_pending','receipt_verified','review','paid','fulfilled'].includes(d.state)||!(id(d.orderId)||d.orderId===null&&d.state==='quoted'&&!Object.hasOwn(envelope,'orderId'))||envelope.orderId!==undefined&&d.orderId!==envelope.orderId)fail('BROKER_RESPONSE_INVALID');
+   if(d.approvalUrl!==undefined){if(envelope.action!=='paddle_start'||d.state!=='provider_pending'||!checkedPaddleCustomerUrl(d.approvalUrl,envelope.quote.environment))fail('BROKER_RESPONSE_INVALID');}
+   else if(envelope.action==='paddle_start')fail('BROKER_RESPONSE_INVALID');
    if(['paid','fulfilled'].includes(d.state)){
     const {quoteDigest,...q}=envelope.quote;
     if(!d.receipt||d.receipt.brokerReceiptId!==d.orderId)fail('BROKER_RESPONSE_INVALID');

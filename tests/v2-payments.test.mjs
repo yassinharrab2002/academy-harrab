@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {academyQuoteDigest,matchAcademyReceipt,prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,fulfillAcceptedAcademyPayment,acceptVerifiedAcademyRefund,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
 import {snapshotDigest} from '../server/v2/release-candidate.mjs';
 import {defaultDraft} from '../server/v2/entitlements.mjs';
+import {checkedPaddleCustomerUrl} from '../server/v2/payment-broker.mjs';
 import {academyCheckoutAction} from '../server/v2/payment-checkout.mjs';
 import {reconcileAcademyPayments} from '../server/v2/payment-reconcile.mjs';
 const release='release-00000000-0000-0000-0000-000000000001',plan='v2-00000000-0000-0000-0000-000000000001';
@@ -221,4 +222,13 @@ test('Paddle actual tax differs from quoted listed basis without double tax; gat
 test('Paddle quote digest matches central canonical contract',()=>{
  const q={id:'academy-11111111-1111-4111-8111-111111111111',product:'academy-membership-v1',uid:'student-a',requestRevision:1,releaseId:'release-x',planId:'v2-11111111-1111-4111-8111-111111111111',planRevision:3,planAmountMinor:1200,baseMinor:1200,taxMinor:0,amountMinor:1200,taxInclusive:false,taxRateBasisPoints:0,currency:'USD',durationDays:45,method:'paddle',environment:'live',paddleBindingRevision:'a'.repeat(64)};
  assert.equal(academyQuoteDigest(q),'2547610a5cbe17cd9b6df2b74cd9cd828a8cacb103eaa9e74bca70b9d509394f');
+});
+
+test('Paddle link is fixed to the dedicated checkout origin and single-use ticket fragment',()=>{
+ const hash='a'.repeat(64);
+ assert.equal(checkedPaddleCustomerUrl('https://checkout.harrab-cloud.space/paddle/live#'+hash,'live'),true);
+ assert.equal(checkedPaddleCustomerUrl('https://checkout.harrab-cloud.space/paddle/customer-sandbox#'+hash,'sandbox'),true);
+ assert.equal(checkedPaddleCustomerUrl('https://checkout.harrab-cloud.space/paddle/live#'+hash,'sandbox'),false);
+ assert.equal(checkedPaddleCustomerUrl('https://checkout.harrab-cloud.space.evil.example/paddle/live#'+hash,'live'),false);
+ assert.equal(checkedPaddleCustomerUrl('https://checkout.harrab-cloud.space/paddle/live?key=1#'+hash,'live'),false);
 });
