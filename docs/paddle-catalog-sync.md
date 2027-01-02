@@ -13,3 +13,5 @@ Original live Paddle invoices: a student may download only an owned, stored veri
 
 The public Live Paddle customer portal is configured by the Cloud owner and exposed only through a student's verified receipt; users authenticate at Paddle. No token or raw card information enters Academy.
 The Academy portal button remains hidden until ACADEMY_PADDLE_PORTAL_ENABLED=true and the Cloud owner has configured the live portal after QA.
+
+Academy fixed-term paid expiry reminders: local deduplicated notification records on the exact active paid assignment within 72h. The worker is default-off. Existing Academy identities do not record email ownership verification; personalised expiry emails must remain off pending a verified-address workflow and approved mail delivery integration.

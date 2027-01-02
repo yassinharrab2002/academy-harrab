@@ -273,3 +273,10 @@ test('Paddle portal requires the student receipt and never accepts a login token
  assert.equal(await academyPaddlePortal(db,uid,q.id,{broker}),url);
  await assert.rejects(academyPaddlePortal(db,uid,q.id,{broker:async()=>({orderId:bid,quoteDigest:q.quoteDigest,portalUrl:url+'?token=secret'})}));
 });
+
+test('Academy paid expiry notice window is 72 hours and default off',async()=>{
+ const {academyReminderDue,queueAcademyBillingNotices}=await import('../server/v2/billing-reminders.mjs');
+ const start=1798848000;
+ assert.equal(academyReminderDue(start+72*3600,start),true);assert.equal(academyReminderDue(start+72*3600+1,start),false);assert.equal(academyReminderDue(start,start),false);
+ assert.deepEqual(await queueAcademyBillingNotices(null,start,{}),{queued:0,disabled:true});
+});
