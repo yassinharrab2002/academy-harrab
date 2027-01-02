@@ -26,6 +26,7 @@ import {activationReview,contentScheduleView,contentSchedulePreview,scheduleCont
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
 import {syncPaddleCatalog} from './v2/paddle-catalog-sync.mjs'
 import {ownerAcademyPaddlePolicy} from './v2/paddle-owner-policy.mjs';
+import {academyBillingEmailState,changeAcademyBillingEmail,renderAcademyBillingEmail} from './v2/billing-email.mjs';
 import {academyBillingNoticeMessages} from './v2/billing-reminders.mjs';
 import {studentPayments,ownerPaymentSettings,academyCheckoutAction,academyPaddleCheckoutAction,academyPaddleInvoice,academyPaddlePortal,academyPaddleRefundStatus,academyPaddleCreditNote,publicPaymentPricing} from './v2/payment-checkout.mjs'
 import {renderStudentPayments,renderOwnerPaymentSettings,renderAcademyInvoice,academyPaymentScript} from './v2/payment-ui.mjs'
@@ -344,7 +345,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='pricing'){const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+academyMetadata(url.origin,'/pricing',locale,{indexable:!identity})+'</head><body>'+nav(!!identity)+renderAcademyPublicPricing(plans.filter(p=>p.active===true),!!identity,cfg.open!==false,locale)+ecosystemFooter(locale)+'</body></html>');}
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/payments','account/payment-invoice','account/paddle-invoice','account/paddle-portal','account/paddle-credit-note','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates','study/calendar'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/payments','account/payment-invoice','account/paddle-invoice','account/paddle-portal','account/paddle-credit-note','account/billing-email','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates','study/calendar'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  verifiedOwner=admin
@@ -380,6 +381,20 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   if(!admin||user.blocked!==0)fail('OWNER_REQUIRED',403);
   if(post||url.searchParams.getAll('id').length!==1||[...url.searchParams.keys()].some(k=>k!=='id'))fail('INVALID_QUERY',400);
   try{const m=await getMedia(db,id,key);return new Response(req.method==='HEAD'?null:m.data,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(m.filename),'Content-Length':String(m.bytes),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})}catch(e){if(e instanceof DraftPolicyError)fail(e.message,e.status);throw e}
+ }
+ if(path==='account/billing-email'){
+  if(admin||process.env.ACADEMY_BILLING_EMAIL_ENABLED!=='true')fail('ACADEMY_EMAIL_DISABLED',503);
+  if(url.searchParams.size)fail('INVALID_QUERY',400);
+  let notice='';
+  if(post){
+   if(req.headers.get('origin')!==url.origin||req.headers.get('content-type')?.split(';')[0]!=='application/x-www-form-urlencoded')fail('Forbidden',403);
+   const raw=await req.text();if(raw.length>512)fail('INVALID_REQUEST',400);
+   const form=new URLSearchParams(raw),keys=[...form.keys()];
+   if(new Set(keys).size!==keys.length||keys.some(k=>!['action','code'].includes(k)))fail('INVALID_REQUEST',400);
+   try{notice=(await changeAcademyBillingEmail(db,id,email,locale,Object.fromEntries(form))).state;}catch(e){if(e instanceof DraftPolicyError)notice='error';else throw e;}
+  }
+  const state=await academyBillingEmailState(db,id,email),head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;
+  return send(head+'<title>Billing email | Academy</title></head><body>'+nav(true)+'<main class="wrap portal">'+renderAcademyBillingEmail(state,locale,notice)+'</main>'+ecosystemFooter(locale)+'</body></html>');
  }
  let body={}
  if(post){
@@ -464,7 +479,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
    }
    if(!post||url.searchParams.size!==0||(path==='api/v2/payments/proof')!==(body.action==='proof'))fail('PAYMENT_ACTION_INVALID',400);
    if(body.action==='paddle_refund_status'){if(Object.keys(body).sort().join(',')!=='action,orderId')fail('PAYMENT_ACTION_INVALID',400);return json({success:true,data:await academyPaddleRefundStatus(db,id,body.orderId)});}
-   const isPaddle=['paddle_prepare','paddle_start','paddle_status'].includes(body.action);
+   const isPaddle=['paddle_prepare','paddle_start','paddle_status','paddle_cancel'].includes(body.action);
    const v=isPaddle?await academyPaddleCheckoutAction(db,id,{...body,action:body.action.slice(7)},{now}):await academyCheckoutAction(db,id,body,{now});
    return json({success:true,data:v});
   }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
@@ -488,7 +503,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
    const v=post?await requestSubscription(db,id,body,now):await subscriptionState(db,id,now);
    if(post)return json({success:true,data:v});if(path.startsWith('api/'))return json(v);
    const payments=await studentPayments(db,id);
-   return controlPage('My membership',renderSubscription({...v,payments},locale)+renderStudentPayments(v,payments,locale));
+   return controlPage('My membership',renderSubscription({...v,payments},locale)+renderStudentPayments(v,payments,locale)+(process.env.ACADEMY_BILLING_EMAIL_ENABLED==='true'?'<p><a class="btn" href="/account/billing-email">'+(locale==='en'?'Verify billing email':'تأكيد بريد الاشتراك')+'</a></p>':''));
   }catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
  if(path==='api/v2/subscription')fail('SUBSCRIPTION_RUNTIME_UNAVAILABLE',503);

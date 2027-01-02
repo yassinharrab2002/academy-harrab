@@ -149,7 +149,7 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
  const transport=fetcher??(config.connectIP?createPrivateBrokerTransport(target,config.connectIP,config.caPem):globalThis.fetch);
  return async envelope=>{
   const isReadiness=envelope?.action==='paddle_readiness';
-  const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_ack','paddle_start','paddle_invoice','paddle_portal','paddle_refund_status','paddle_credit_note'].includes(envelope?.action);
+  const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_cancel','paddle_ack','paddle_start','paddle_invoice','paddle_portal','paddle_refund_status','paddle_credit_note'].includes(envelope?.action);
   if(isReadiness){if(!config.connectIP||!config.caPem||!exact(envelope,['action','digest'])||!HEX.test(envelope.digest))fail('BROKER_REQUEST_INVALID',400);}
   else if(isCatalog){
    const catalog=normalizePaddleCatalog(envelope.catalog);
@@ -198,7 +198,8 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
     if(envelope.quote.environment!=='live'||!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,['orderId','quoteDigest','invoiceUrl'])||d.orderId!==envelope.orderId||d.quoteDigest!==envelope.quote.quoteDigest||!checkedPaddleInvoiceUrl(d.invoiceUrl))fail('BROKER_RESPONSE_INVALID');
     return d;
    }
-   if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,Object.hasOwn(d??{},'receipt')?['orderId','quoteDigest','state','receipt']:Object.hasOwn(d??{},'approvalUrl')?['orderId','quoteDigest','state','approvalUrl']:['orderId','quoteDigest','state'])||d.quoteDigest!==envelope.quote.quoteDigest||!['quoted','reserved','provider_pending','receipt_verified','review','paid','fulfilled'].includes(d.state)||!(id(d.orderId)||d.orderId===null&&d.state==='quoted'&&!Object.hasOwn(envelope,'orderId'))||envelope.orderId!==undefined&&d.orderId!==envelope.orderId)fail('BROKER_RESPONSE_INVALID');
+   if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,Object.hasOwn(d??{},'receipt')?['orderId','quoteDigest','state','receipt']:Object.hasOwn(d??{},'approvalUrl')?['orderId','quoteDigest','state','approvalUrl']:['orderId','quoteDigest','state'])||d.quoteDigest!==envelope.quote.quoteDigest||!['quoted','reserved','provider_pending','receipt_verified','review','paid','fulfilled','cancelled'].includes(d.state)||!(id(d.orderId)||d.orderId===null&&(d.state==='quoted'||d.state==='cancelled'&&envelope.action==='paddle_cancel')&&!Object.hasOwn(envelope,'orderId'))||envelope.orderId!==undefined&&d.orderId!==envelope.orderId)fail('BROKER_RESPONSE_INVALID');
+   if(envelope.action==='paddle_cancel'&&d.state!=='cancelled')fail('BROKER_RESPONSE_INVALID');
    if(d.approvalUrl!==undefined){if(envelope.action!=='paddle_start'||d.state!=='provider_pending'||!checkedPaddleCustomerUrl(d.approvalUrl,envelope.quote.environment))fail('BROKER_RESPONSE_INVALID');}
    else if(envelope.action==='paddle_start')fail('BROKER_RESPONSE_INVALID');
    if(['paid','fulfilled'].includes(d.state)){

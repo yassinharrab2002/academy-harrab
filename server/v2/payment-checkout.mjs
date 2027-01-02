@@ -123,9 +123,9 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
 
 /** Internal dedicated Paddle flow. The default-off local gate prevents starting it until provider acceptance. */
 export async function academyPaddleCheckoutAction(db,uid,input,{broker=null,now=Math.floor(Date.now()/1000)}={}){
- if(!uidOK(uid)||!input||!['prepare','start','status'].includes(input.action))fail('PAYMENT_ACTION_INVALID',400);
+ if(!uidOK(uid)||!input||!['prepare','start','status','cancel'].includes(input.action))fail('PAYMENT_ACTION_INVALID',400);
  const config=await db.prepare('SELECT enabled,paddle_enabled,paddle_automatic_fulfillment,environment FROM v2_payment_policy WHERE singleton').first();
- if(config?.enabled!==true||(input.action==='status'?config.paddle_enabled!==true&&config.paddle_automatic_fulfillment!==true:config.paddle_enabled!==true))fail('PADDLE_CHECKOUT_DISABLED',503);
+ if(input.action!=='cancel'&&(config?.enabled!==true||(input.action==='status'?config.paddle_enabled!==true&&config.paddle_automatic_fulfillment!==true:config.paddle_enabled!==true)))fail('PADDLE_CHECKOUT_DISABLED',503);
  broker=broker??createAcademyBrokerClient();
  let q;
  if(input.action==='prepare'){
@@ -135,12 +135,16 @@ export async function academyPaddleCheckoutAction(db,uid,input,{broker=null,now=
   if(!exact(input,input.action==='start'?['action','orderId','locale']:['action','orderId'])||!orderOK(input.orderId)||input.action==='start'&&!['ar','en'].includes(input.locale))fail('PAYMENT_ACTION_INVALID',400);
   q=quote(await ownOrder(db,uid,input.orderId));
  }
- if(q.method!=='paddle'||config.environment!==q.environment)fail('PAYMENT_ACTION_INVALID',400);
+ if(q.method!=='paddle'||input.action!=='cancel'&&config.environment!==q.environment)fail('PAYMENT_ACTION_INVALID',400);
+ const closed=await db.prepare('SELECT order_id FROM v2_payment_closures WHERE order_id=?').bind(q.id).first();
+ if(closed){if(['start','prepare'].includes(input.action))fail('PAYMENT_REQUEST_STALE');return {orderId:q.id,state:'cancelled',method:'paddle',environment:q.environment};}
  const link=await ownLink(db,q.id);
  if(input.action==='start'&&!link)fail('PAYMENT_BROKER_ORDER_MISMATCH');
- const result=await broker({action:input.action==='start'?'paddle_start':input.action==='prepare'&&!link?'paddle_prepare':'paddle_status',quote:q,...(link?{orderId:link.broker_order_id}:{}),...(input.action==='start'?{locale:input.locale}:{})});
+ const result=await broker({action:input.action==='cancel'?'paddle_cancel':input.action==='start'?'paddle_start':input.action==='prepare'&&!link?'paddle_prepare':'paddle_status',quote:q,...(link?{orderId:link.broker_order_id}:{}),...(input.action==='start'?{locale:input.locale}:{})});
  if(result.quoteDigest!==q.quoteDigest||link&&result.orderId!==link.broker_order_id)fail('PAYMENT_BROKER_ORDER_MISMATCH');
  if(result.orderId!==null)await bindBroker(db,uid,q,result.orderId);
+ if(input.action==='cancel'&&result.state!=='cancelled')fail('PAYMENT_REVIEW_REQUIRED');
+ if(result.state==='cancelled'){await closeAcademyOrder(db,uid,q,result.orderId);return {orderId:q.id,state:'cancelled',method:'paddle',environment:q.environment};}
  let grant=null,acknowledged=false;
  if(['paid','fulfilled'].includes(result.state)&&result.receipt){
   grant=await academyPaymentSettlementAdapter(db,async()=>result.receipt)(null);
