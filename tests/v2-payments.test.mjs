@@ -1,4 +1,4 @@
-import {checkedPaddleInvoiceUrl} from '../server/v2/payment-broker.mjs';
+import {checkedPaddleInvoiceUrl,checkedPaddlePortalUrl} from '../server/v2/payment-broker.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {academyQuoteDigest,matchAcademyReceipt,prepareAcademyPaymentOrder,academyPaymentSettlementAdapter,fulfillAcceptedAcademyPayment,acceptVerifiedAcademyRefund,ACADEMY_PAYMENT_PRODUCT} from '../server/v2/payments.mjs';
@@ -6,7 +6,7 @@ import {snapshotDigest} from '../server/v2/release-candidate.mjs';
 import {defaultDraft} from '../server/v2/entitlements.mjs';
 import {renderStudentPayments,academyPaymentScript} from '../server/v2/payment-ui.mjs';
 import {checkedPaddleCustomerUrl} from '../server/v2/payment-broker.mjs';
-import {academyCheckoutAction,academyPaddleInvoice} from '../server/v2/payment-checkout.mjs';
+import {academyCheckoutAction,academyPaddleInvoice,academyPaddlePortal} from '../server/v2/payment-checkout.mjs';
 import {reconcileAcademyPayments} from '../server/v2/payment-reconcile.mjs';
 const release='release-00000000-0000-0000-0000-000000000001',plan='v2-00000000-0000-0000-0000-000000000001';
 const now=()=>Math.floor(Date.now()/1000);
@@ -258,4 +258,18 @@ test('Paddle invoice requires the exact student order and existing verified loca
  await assert.rejects(academyPaddleInvoice(db,other,q.id,{broker}));assert.equal(calls,0);
  assert.equal(await academyPaddleInvoice(db,uid,q.id,{broker}),url);assert.equal(calls,1);
  await assert.rejects(academyPaddleInvoice(db,uid,q.id,{broker:async()=>({orderId:bid,quoteDigest:q.quoteDigest,invoiceUrl:'https://example.com/invoice.pdf'})}));
+});
+
+test('Paddle portal requires the student receipt and never accepts a login token',async()=>{
+ const db=fixture({taxInclusive:false});db.state.policy.paddle_enabled=true;
+ const q=await prepare(db,uid,'paddle'),bid='bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+ const url='https://customer-portal.paddle.com/cpl_'+'a'.repeat(26);
+ assert.equal(checkedPaddlePortalUrl(url),url);assert.equal(checkedPaddlePortalUrl(url+'?token=secret'),null);
+ let calls=0;const broker=async e=>{calls++;assert.equal(e.action,'paddle_portal');return {orderId:bid,quoteDigest:q.quoteDigest,portalUrl:url};};
+ db.state.links[q.id]={broker_order_id:bid};
+ await assert.rejects(academyPaddlePortal(db,uid,q.id,{broker}));assert.equal(calls,0);
+ db.state.receipts[q.id]={method:'paddle',environment:'live',provider_invoice_number:'INV-1'};
+ await assert.rejects(academyPaddlePortal(db,other,q.id,{broker}));assert.equal(calls,0);
+ assert.equal(await academyPaddlePortal(db,uid,q.id,{broker}),url);
+ await assert.rejects(academyPaddlePortal(db,uid,q.id,{broker:async()=>({orderId:bid,quoteDigest:q.quoteDigest,portalUrl:url+'?token=secret'})}));
 });

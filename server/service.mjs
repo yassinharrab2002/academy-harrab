@@ -25,7 +25,7 @@ import {renderSupport,supportScript} from './v2/support-ui.mjs'
 import {activationReview,contentScheduleView,contentSchedulePreview,scheduleContentRelease,cancelContentSchedule,executeDueContentSchedule} from './v2/activation.mjs'
 import {subscriptionState,requestSubscription,ownerSubscriptions,decideSubscription,ownerStudentControls} from './v2/subscriptions.mjs'
 import {syncPaddleCatalog} from './v2/paddle-catalog-sync.mjs'
-import {studentPayments,ownerPaymentSettings,academyCheckoutAction,academyPaddleCheckoutAction,academyPaddleInvoice,publicPaymentPricing} from './v2/payment-checkout.mjs'
+import {studentPayments,ownerPaymentSettings,academyCheckoutAction,academyPaddleCheckoutAction,academyPaddleInvoice,academyPaddlePortal,publicPaymentPricing} from './v2/payment-checkout.mjs'
 import {renderStudentPayments,renderOwnerPaymentSettings,renderAcademyInvoice,academyPaymentScript} from './v2/payment-ui.mjs'
 import {renderActivation,renderSubscription,renderOwnerSubscriptions,renderStudentControls,releaseControlScript} from './v2/release-control-ui.mjs'
 import {ownNotes,saveStudyGoal,referenceAccess,scopedReferenceMark,studyToolsAccess,certificateState,issueActiveCertificate} from './v2/study-tools.mjs'
@@ -342,7 +342,7 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
  if(path==='pricing'){const head=locale==='en'?top.replace('<html lang="ar" dir="rtl">','<html lang="en" dir="ltr">'):top;return send(head+academyMetadata(url.origin,'/pricing',locale,{indexable:!identity})+'</head><body>'+nav(!!identity)+renderAcademyPublicPricing(plans.filter(p=>p.active===true),!!identity,cfg.open!==false,locale)+ecosystemFooter(locale)+'</body></html>');}
  if(!path)return send(landing(cfg,plans,!!identity,url.origin,locale))
  if(['courses','about'].includes(path))return send(publicPage(path,!!identity,url.origin,locale))
- if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/payments','account/payment-invoice','account/paddle-invoice','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates','study/calendar'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
+ if(!identity)return (path.startsWith('admin/product/')||['learn','challenges','ide','lab','account','profile','admin','dashboard','notifications','achievements','help','settings','admin/v2/access','admin/v2/plans','admin/v2/overview','admin/v2/students','admin/v2/student','admin/v2/curriculum','admin/v2/curriculum/node','admin/v2/platform-settings','admin/v2/releases','admin/v2/curriculum-import','admin/v2/access-preview','admin/v2/activation','admin/v2/subscriptions','admin/v2/payments','account/payment-invoice','account/paddle-invoice','account/paddle-portal','admin/v2/support','admin/overview','admin/analytics','study','exams','roadmap','portfolio','library','reference','certificates','study/calendar'].includes(path))?Response.redirect(url.origin+login,302):fail('سجّل الدخول',401)
  const {userId:id,email}=identity
  const admin=(await list('owner'))[0]?.uid===id
  verifiedOwner=admin
@@ -437,9 +437,14 @@ export async function serve(req,db,identity,now=Math.floor(Date.now()/1000)){
   try{const v=post&&body?.action==='paddle_catalog_sync'?await syncPaddleCatalog(db,id,body):await ownerPaymentSettings(db,id,post?body:null);return post?json({success:true,data:v}):path.startsWith('api/')?json(v):controlPage('Payments',renderOwnerPaymentSettings(v,locale));}
   catch(e){if(e instanceof DraftPolicyError)return send(JSON.stringify({success:false,error:e.message}),'application/json',e.status);throw e}
  }
- if(['api/v2/payments','api/v2/payments/proof','account/payment-invoice','account/paddle-invoice'].includes(path)){
+ if(['api/v2/payments','api/v2/payments/proof','account/payment-invoice','account/paddle-invoice','account/paddle-portal'].includes(path)){
   if(admin||runtime?.enabled!==true)fail('PAYMENT_RUNTIME_UNAVAILABLE',503);
   try{
+   if(path==='account/paddle-portal'){
+    if(post||url.searchParams.getAll('orderId').length!==1||[...url.searchParams.keys()].some(k=>!['orderId','lang'].includes(k)))fail('PAYMENT_ORDER_INVALID',400);
+    const portal=await academyPaddlePortal(db,id,url.searchParams.get('orderId'));
+    return new Response(null,{status:303,headers:{Location:portal,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+   }
    if(path==='account/paddle-invoice'){
     if(post||url.searchParams.getAll('orderId').length!==1||[...url.searchParams.keys()].some(k=>!['orderId','lang'].includes(k)))fail('PAYMENT_ORDER_INVALID',400);
     const invoice=await academyPaddleInvoice(db,id,url.searchParams.get('orderId'));

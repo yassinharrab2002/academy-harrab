@@ -10,3 +10,6 @@ A separate signed `paddle_start` action returns only a single-use fragment ticke
 The authenticated existing payment endpoint now dispatches explicit Paddle actions and the account page shows the card method only when the separate local gate is enabled. Results display listed versus verified paid amount and provider invoice reference; direct legacy invoice/refund links are withheld for Paddle until its own download/refund adapters are ready.
 
 Original live Paddle invoices: a student may download only an owned, stored verified receipt via signed private broker. No local duplicate invoice or sandbox PDF is exposed.
+
+The public Live Paddle customer portal is configured by the Cloud owner and exposed only through a student's verified receipt; users authenticate at Paddle. No token or raw card information enters Academy.
+The Academy portal button remains hidden until ACADEMY_PADDLE_PORTAL_ENABLED=true and the Cloud owner has configured the live portal after QA.

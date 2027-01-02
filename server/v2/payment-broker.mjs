@@ -17,6 +17,9 @@ const states=new Set(['quoted','creating','approval_pending','transfer_pending',
 const str=(v,max)=>typeof v==='string'&&v.length<=max&&!/[\u0000-\u001f\u007f]/.test(v);
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const allowed=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).every(k=>keys.includes(k));
+export function checkedPaddlePortalUrl(value){
+ return typeof value==='string'&&/^https:\/\/customer-portal\.paddle\.com\/cpl_[a-z0-9]{26}$/.test(value)?value:null;
+}
 export function checkedPaddleInvoiceUrl(value){
  if(typeof value!=='string'||value.length>8192)return null;
  try{
@@ -141,14 +144,14 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
  if((config.connectIP===undefined)!==(config.caPem===undefined))fail('PAYMENT_BROKER_UNAVAILABLE',503);
  const transport=fetcher??(config.connectIP?createPrivateBrokerTransport(target,config.connectIP,config.caPem):globalThis.fetch);
  return async envelope=>{
-  const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_ack','paddle_start','paddle_invoice'].includes(envelope?.action);
+  const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_ack','paddle_start','paddle_invoice','paddle_portal'].includes(envelope?.action);
   if(isCatalog){
    const catalog=normalizePaddleCatalog(envelope.catalog);
    if(!exact(envelope,['action','catalog','digest'])||!catalog||paddleCatalogDigest(catalog)!==envelope.digest||!config.connectIP||!config.caPem)fail('BROKER_REQUEST_INVALID',400);
    envelope={action:'paddle_catalog',catalog,digest:envelope.digest};
   }else if(isPaddle){
    const hasOrder=Object.hasOwn(envelope,'orderId');
-   if(!config.connectIP||!config.caPem||!exact(envelope,envelope.action==='paddle_start'?['action','quote','orderId','locale']:hasOrder?['action','quote','orderId']:['action','quote'])||!envelope.quote||envelope.quote.method!=='paddle'||!HEX.test(envelope.quote.quoteDigest)||hasOrder&&!id(envelope.orderId)||envelope.action==='paddle_prepare'&&hasOrder||(envelope.action==='paddle_ack'||envelope.action==='paddle_start'||envelope.action==='paddle_invoice')&&!hasOrder||envelope.action==='paddle_start'&&!['ar','en'].includes(envelope.locale))fail('BROKER_REQUEST_INVALID',400);
+   if(!config.connectIP||!config.caPem||!exact(envelope,envelope.action==='paddle_start'?['action','quote','orderId','locale']:hasOrder?['action','quote','orderId']:['action','quote'])||!envelope.quote||envelope.quote.method!=='paddle'||!HEX.test(envelope.quote.quoteDigest)||hasOrder&&!id(envelope.orderId)||envelope.action==='paddle_prepare'&&hasOrder||(envelope.action==='paddle_ack'||envelope.action==='paddle_start'||envelope.action==='paddle_invoice'||envelope.action==='paddle_portal')&&!hasOrder||envelope.action==='paddle_start'&&!['ar','en'].includes(envelope.locale))fail('BROKER_REQUEST_INVALID',400);
    const {quoteDigest,...q}=envelope.quote;
    if(academyQuoteDigest(q)!==quoteDigest)fail('BROKER_REQUEST_INVALID',400);
   }else if(!allowed(envelope,['action','quote','orderId','bankAccountId','proof'])||!actions.has(envelope.action)||!envelope.quote||typeof envelope.quote!=='object'||!HEX.test(envelope.quote.quoteDigest)||envelope.quote.product!=='academy-membership-v1'||envelope.orderId!==undefined&&!id(envelope.orderId)||envelope.bankAccountId!==undefined&&!id(envelope.bankAccountId)||envelope.proof!==undefined&&envelope.action!=='proof')fail('BROKER_REQUEST_INVALID',400);
@@ -171,6 +174,10 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
   }
   if(isPaddle){
    const d=parsed?.data;
+   if(envelope.action==='paddle_portal'){
+    if(envelope.quote.environment!=='live'||!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,['orderId','quoteDigest','portalUrl'])||d.orderId!==envelope.orderId||d.quoteDigest!==envelope.quote.quoteDigest||!checkedPaddlePortalUrl(d.portalUrl))fail('BROKER_RESPONSE_INVALID');
+    return d;
+   }
    if(envelope.action==='paddle_invoice'){
     if(envelope.quote.environment!=='live'||!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,['orderId','quoteDigest','invoiceUrl'])||d.orderId!==envelope.orderId||d.quoteDigest!==envelope.quote.quoteDigest||!checkedPaddleInvoiceUrl(d.invoiceUrl))fail('BROKER_RESPONSE_INVALID');
     return d;
