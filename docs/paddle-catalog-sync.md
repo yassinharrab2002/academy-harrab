@@ -19,3 +19,5 @@ Academy fixed-term paid expiry reminders: local deduplicated notification record
 Signed Paddle refund status uses cumulative approved provider evidence and exact stored actual gross; partial refunds preserve access and full refunds use the existing exact-current-grant rollback logic. Academy refund reconciliation remains disabled until ACADEMY_PADDLE_REFUNDS_ENABLED is explicitly enabled after QA.
 
 Approved refund status includes opaque credit-note references. Each original credit note requires authenticated student ownership and the exact local payment, then an independently checked Paddle refund PDF through the signed broker.
+
+Academy Paddle checkout/fulfillment controls now have their own owner CAS revision and password/MFA audit. Enabling requires the exact current published catalog digest and a signed central readiness response, independently of the existing legacy payment policy. Local and central release-ready flags remain off pending QA.

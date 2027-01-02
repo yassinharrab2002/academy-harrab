@@ -121,7 +121,7 @@ export async function fulfillAcceptedAcademyPayment(db,oid,now=Math.floor(Date.n
   const q=quoteFromRow(row);
   const receipt=await tx.prepare('SELECT * FROM v2_payment_receipts WHERE order_id=?').bind(oid).first();
   validateStoredReceipt(q,receipt);
-  if(q.method==='paddle'&&(policy.paddle_enabled!==true||policy.paddle_automatic_fulfillment!==true))fail('PAYMENT_FULFILLMENT_DISABLED',503);
+  if(q.method==='paddle'&&policy.paddle_automatic_fulfillment!==true)fail('PAYMENT_FULFILLMENT_DISABLED',503);
   if(q.environment!=='live'||q.uid!==u.id||req?.uid!==u.id||req.state!=='pending'||Number(req.revision)!==q.requestRevision||req.release_id!==q.releaseId||req.plan_id!==q.planId||runtime.engine.id!==q.releaseId)fail('PAYMENT_FULFILLMENT_STALE');
   const p=runtime.engine.nativePlans.get(q.planId);
   if(!p||Number(p.revision)!==q.planRevision||Number(p.price_minor)!==q.planAmountMinor||p.currency!==q.currency||Number(p.duration_days)!==q.durationDays)fail('PAYMENT_FULFILLMENT_STALE');

@@ -7,8 +7,8 @@ const fail=(code,status=409)=>{throw new DraftPolicyError(code,status)};
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const uidOK=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,90}$/.test(x);
 const orderOK=x=>typeof x==='string'&&/^academy-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
-const policy=tx=>tx.prepare('SELECT enabled,automatic_fulfillment,environment,tax_rate_basis_points,tax_inclusive,revision,paddle_enabled FROM v2_payment_policy WHERE singleton FOR SHARE').first();
-function policyView(p,available){if(!p)fail('PAYMENT_POLICY_UNAVAILABLE',503);return {enabled:p.enabled===true,automaticFulfillment:p.automatic_fulfillment===true,environment:p.environment,taxRateBasisPoints:Number(p.tax_rate_basis_points),taxInclusive:p.tax_inclusive===true,revision:Number(p.revision),brokerAvailable:available===true};}
+const policy=tx=>tx.prepare('SELECT enabled,automatic_fulfillment,environment,tax_rate_basis_points,tax_inclusive,revision,paddle_enabled,paddle_automatic_fulfillment,paddle_policy_revision FROM v2_payment_policy WHERE singleton FOR SHARE').first();
+function policyView(p,available){if(!p)fail('PAYMENT_POLICY_UNAVAILABLE',503);return {enabled:p.enabled===true,automaticFulfillment:p.automatic_fulfillment===true,environment:p.environment,taxRateBasisPoints:Number(p.tax_rate_basis_points),taxInclusive:p.tax_inclusive===true,revision:Number(p.revision),brokerAvailable:available===true,paddleCheckout:p.paddle_enabled===true,paddleFulfillment:p.paddle_automatic_fulfillment===true,paddlePolicyRevision:Number(p.paddle_policy_revision??0)};}
 export async function ownerPaymentSettings(db,owner,input=null){
  return (input?withOwnerStepUp(owner,run):run());
  function run(){return db.withTransaction(async tx=>{
@@ -125,7 +125,7 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
 export async function academyPaddleCheckoutAction(db,uid,input,{broker=null,now=Math.floor(Date.now()/1000)}={}){
  if(!uidOK(uid)||!input||!['prepare','start','status'].includes(input.action))fail('PAYMENT_ACTION_INVALID',400);
  const config=await db.prepare('SELECT enabled,paddle_enabled,paddle_automatic_fulfillment,environment FROM v2_payment_policy WHERE singleton').first();
- if(config?.enabled!==true||config.paddle_enabled!==true)fail('PADDLE_CHECKOUT_DISABLED',503);
+ if(config?.enabled!==true||(input.action==='status'?config.paddle_enabled!==true&&config.paddle_automatic_fulfillment!==true:config.paddle_enabled!==true))fail('PADDLE_CHECKOUT_DISABLED',503);
  broker=broker??createAcademyBrokerClient();
  let q;
  if(input.action==='prepare'){

@@ -148,8 +148,10 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
  if((config.connectIP===undefined)!==(config.caPem===undefined))fail('PAYMENT_BROKER_UNAVAILABLE',503);
  const transport=fetcher??(config.connectIP?createPrivateBrokerTransport(target,config.connectIP,config.caPem):globalThis.fetch);
  return async envelope=>{
+  const isReadiness=envelope?.action==='paddle_readiness';
   const isCatalog=envelope?.action==='paddle_catalog',isPaddle=['paddle_prepare','paddle_status','paddle_ack','paddle_start','paddle_invoice','paddle_portal','paddle_refund_status','paddle_credit_note'].includes(envelope?.action);
-  if(isCatalog){
+  if(isReadiness){if(!config.connectIP||!config.caPem||!exact(envelope,['action','digest'])||!HEX.test(envelope.digest))fail('BROKER_REQUEST_INVALID',400);}
+  else if(isCatalog){
    const catalog=normalizePaddleCatalog(envelope.catalog);
    if(!exact(envelope,['action','catalog','digest'])||!catalog||paddleCatalogDigest(catalog)!==envelope.digest||!config.connectIP||!config.caPem)fail('BROKER_REQUEST_INVALID',400);
    envelope={action:'paddle_catalog',catalog,digest:envelope.digest};
@@ -172,6 +174,7 @@ export function createAcademyBrokerClient(config=brokerConfig(),{fetcher,clock=(
   if(!timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(signature,'hex')))fail('BROKER_RESPONSE_AUTH_INVALID');
   let parsed;try{parsed=JSON.parse(result);}catch{fail('BROKER_RESPONSE_INVALID');}
   if(parsed?.success===false&&exact(parsed,['success','error'])&&exact(parsed.error,['code'])&&/^[A-Z0-9_]{1,80}$/.test(parsed.error.code))fail(parsed.error.code,response.status>=400&&response.status<500?409:503);
+  if(isReadiness){const d=parsed?.data;if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(d,['digest','checkout','fulfillment'])||d.digest!==envelope.digest||typeof d.checkout!=='boolean'||typeof d.fulfillment!=='boolean')fail('BROKER_RESPONSE_INVALID');return d;}
   if(isCatalog){
    if(!response.ok||!exact(parsed,['success','data'])||parsed.success!==true||!exact(parsed.data,['digest','planCount'])||parsed.data.digest!==envelope.digest||parsed.data.planCount!==envelope.catalog.plans.length)fail('BROKER_RESPONSE_INVALID');
    return parsed.data;
