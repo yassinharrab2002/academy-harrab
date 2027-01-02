@@ -13,7 +13,7 @@ export async function ownerPaymentSettings(db,owner,input=null){
  return (input?withOwnerStepUp(owner,run):run());
  function run(){return db.withTransaction(async tx=>{
   await lockOwner(tx,owner);
-  if(!input){const view=policyView(await policy(tx),!!brokerConfig());const {results}=await tx.prepare('SELECT o.id,o.method,o.currency,o.amount_minor,u.email,(r.order_id IS NOT NULL) AS received,(f.order_id IS NOT NULL) AS fulfilled,c.state AS closed,(SELECT max(ref.completed_minor) FROM v2_payment_refunds ref WHERE ref.order_id=o.id) AS refunded_minor,(SELECT outcome FROM v2_payment_refund_resolutions ref WHERE ref.order_id=o.id) AS refund_outcome FROM v2_payment_orders o JOIN users u ON u.id=o.uid LEFT JOIN v2_payment_receipts r ON r.order_id=o.id LEFT JOIN v2_payment_fulfillments f ON f.order_id=o.id LEFT JOIN v2_payment_closures c ON c.order_id=o.id ORDER BY o.created_at DESC,o.id LIMIT 100').all();return {...view,orders:results.map(r=>({id:r.id,email:r.email,method:r.method,currency:r.currency,amountMinor:Number(r.amount_minor),status:Number(r.refunded_minor)===Number(r.amount_minor)?'refunded':r.closed|| (r.fulfilled?'fulfilled':r.received?'receipt_verified':'awaiting_payment'),refundedMinor:Number(r.refunded_minor||0),refundOutcome:r.refund_outcome??null}))};}
+  if(!input){const view=policyView(await policy(tx),!!brokerConfig());const {results}=await tx.prepare('SELECT o.id,o.method,o.currency,COALESCE(r.amount_minor,o.amount_minor) AS amount_minor,u.email,(r.order_id IS NOT NULL) AS received,(f.order_id IS NOT NULL) AS fulfilled,c.state AS closed,(SELECT max(ref.completed_minor) FROM v2_payment_refunds ref WHERE ref.order_id=o.id) AS refunded_minor,(SELECT outcome FROM v2_payment_refund_resolutions ref WHERE ref.order_id=o.id) AS refund_outcome FROM v2_payment_orders o JOIN users u ON u.id=o.uid LEFT JOIN v2_payment_receipts r ON r.order_id=o.id LEFT JOIN v2_payment_fulfillments f ON f.order_id=o.id LEFT JOIN v2_payment_closures c ON c.order_id=o.id ORDER BY o.created_at DESC,o.id LIMIT 100').all();return {...view,orders:results.map(r=>({id:r.id,email:r.email,method:r.method,currency:r.currency,amountMinor:Number(r.amount_minor),status:Number(r.refunded_minor)===Number(r.amount_minor)?'refunded':r.closed|| (r.fulfilled?'fulfilled':r.received?'receipt_verified':'awaiting_payment'),refundedMinor:Number(r.refunded_minor||0),refundOutcome:r.refund_outcome??null}))};}
   const keys=['revision','enabled','automaticFulfillment','environment','taxRateBasisPoints','taxInclusive','password','code','reason'];
   if(!exact(input,keys)||typeof input.enabled!=='boolean'||typeof input.automaticFulfillment!=='boolean'||!['sandbox','live'].includes(input.environment)||typeof input.taxInclusive!=='boolean'||!Number.isSafeInteger(input.taxRateBasisPoints)||input.taxRateBasisPoints<0||input.taxRateBasisPoints>10000||!Number.isSafeInteger(input.revision)||input.revision<0||input.revision>=Number.MAX_SAFE_INTEGER||typeof input.reason!=='string'||input.reason.trim().length<3||input.reason.length>240||input.automaticFulfillment&&(!input.enabled||input.environment!=='live')||input.enabled&&input.environment==='live'&&!input.automaticFulfillment)fail('PAYMENT_POLICY_INVALID',400);
   if(input.enabled&&!brokerConfig())fail('PAYMENT_BROKER_UNAVAILABLE',503);
@@ -29,7 +29,7 @@ export async function ownerPaymentSettings(db,owner,input=null){
 }
 function quote(row){
  if(!row)fail('PAYMENT_ORDER_UNKNOWN',404);
- const q={id:row.id,product:row.product,uid:row.uid,requestRevision:Number(row.request_revision),releaseId:row.release_id,planId:row.plan_id,planRevision:Number(row.plan_revision),planAmountMinor:Number(row.plan_amount_minor),baseMinor:Number(row.base_minor),taxMinor:Number(row.tax_minor),amountMinor:Number(row.amount_minor),taxInclusive:row.tax_inclusive,taxRateBasisPoints:Number(row.tax_rate_basis_points),currency:row.currency,durationDays:Number(row.duration_days),method:row.method,environment:row.environment};
+ const q={id:row.id,product:row.product,uid:row.uid,requestRevision:Number(row.request_revision),releaseId:row.release_id,planId:row.plan_id,planRevision:Number(row.plan_revision),planAmountMinor:Number(row.plan_amount_minor),baseMinor:Number(row.base_minor),taxMinor:Number(row.tax_minor),amountMinor:Number(row.amount_minor),taxInclusive:row.tax_inclusive,taxRateBasisPoints:Number(row.tax_rate_basis_points),currency:row.currency,durationDays:Number(row.duration_days),method:row.method,environment:row.environment,...(row.method==='paddle'?{paddleBindingRevision:row.paddle_binding_revision}:{})};
  if(academyQuoteDigest(q)!==row.quote_digest)fail('PAYMENT_QUOTE_INTEGRITY');return {...q,quoteDigest:row.quote_digest};
 }
 function ownOrder(db,uid,id,lock=false){return db.prepare('SELECT * FROM v2_payment_orders WHERE id=? AND uid=?'+(lock?' FOR UPDATE':'')).bind(id,uid).first();}
@@ -64,8 +64,8 @@ export async function publicPaymentPricing(db){const p=policyView(await policy(d
 export async function studentPayments(db,uid){
  if(!uidOK(uid))fail('PAYMENT_STUDENT_UNAVAILABLE',403);
  const p=policyView(await policy(db),!!brokerConfig());
- const {results}=await db.prepare('SELECT o.*,r.order_id AS received,f.resulting_expiry,c.state AS closed,(SELECT max(rr.completed_minor) FROM v2_payment_refunds rr WHERE rr.order_id=o.id) AS refunded_minor,(SELECT outcome FROM v2_payment_refund_resolutions rr WHERE rr.order_id=o.id) AS refund_outcome FROM v2_payment_orders o LEFT JOIN v2_payment_receipts r ON r.order_id=o.id LEFT JOIN v2_payment_fulfillments f ON f.order_id=o.id LEFT JOIN v2_payment_closures c ON c.order_id=o.id WHERE o.uid=? ORDER BY o.created_at DESC,o.id LIMIT 20').bind(uid).all();
- return {enabled:p.enabled&&p.brokerAvailable,environment:p.environment,taxRateBasisPoints:p.taxRateBasisPoints,taxInclusive:p.taxInclusive,orders:results.map(r=>({id:r.id,method:r.method,currency:r.currency,amountMinor:Number(r.amount_minor),requestRevision:Number(r.request_revision),status:Number(r.refunded_minor)===Number(r.amount_minor)?'refunded':r.closed==='cancelled'?'cancelled':r.resulting_expiry?'fulfilled':r.received?'receipt_verified':'awaiting_payment',expires:Number(r.resulting_expiry||0),refundedMinor:Number(r.refunded_minor||0),refundOutcome:r.refund_outcome??null,createdAt:new Date(r.created_at).toISOString()}))};
+ const {results}=await db.prepare('SELECT o.*,r.amount_minor AS paid_minor,r.order_id AS received,f.resulting_expiry,c.state AS closed,(SELECT max(rr.completed_minor) FROM v2_payment_refunds rr WHERE rr.order_id=o.id) AS refunded_minor,(SELECT outcome FROM v2_payment_refund_resolutions rr WHERE rr.order_id=o.id) AS refund_outcome FROM v2_payment_orders o LEFT JOIN v2_payment_receipts r ON r.order_id=o.id LEFT JOIN v2_payment_fulfillments f ON f.order_id=o.id LEFT JOIN v2_payment_closures c ON c.order_id=o.id WHERE o.uid=? ORDER BY o.created_at DESC,o.id LIMIT 20').bind(uid).all();
+ return {enabled:p.enabled&&p.brokerAvailable,environment:p.environment,taxRateBasisPoints:p.taxRateBasisPoints,taxInclusive:p.taxInclusive,orders:results.map(r=>({id:r.id,method:r.method,currency:r.currency,amountMinor:Number(r.paid_minor??r.amount_minor),requestRevision:Number(r.request_revision),status:Number(r.refunded_minor)===Number(r.paid_minor??r.amount_minor)?'refunded':r.closed==='cancelled'?'cancelled':r.resulting_expiry?'fulfilled':r.received?'receipt_verified':'awaiting_payment',expires:Number(r.resulting_expiry||0),refundedMinor:Number(r.refunded_minor||0),refundOutcome:r.refund_outcome??null,createdAt:new Date(r.created_at).toISOString()}))};
 }
 const localActions=new Set(['options','start','status','confirm','cancel','proof','invoice','refund-status']);
 /** Invoked only by Academy's authenticated routes. uid is session-derived; browser values never define a quote. */
@@ -81,6 +81,7 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
   if(!exact(input,keys)||!orderOK(input.orderId))fail('PAYMENT_ACTION_INVALID',400);
   q=quote(await ownOrder(db,uid,input.orderId));
  }
+ if(q.method==='paddle')fail('PADDLE_CHECKOUT_DISABLED',503);
  if(action==='start'&&(q.method==='bank_transfer'?!input.bankAccountId:input.bankAccountId!==undefined))fail('PAYMENT_BANK_ACCOUNT_REQUIRED',400);
  if(action==='proof'){if(q.method!=='bank_transfer')fail('PAYMENT_PROOF_INVALID',400);normalizeAcademyProof(input.proof);}
  const p=await policy(db),closed=await db.prepare('SELECT order_id FROM v2_payment_closures WHERE order_id=?').bind(q.id).first();
@@ -118,4 +119,33 @@ export async function academyCheckoutAction(db,uid,input,{broker=null,now=Math.f
  return {orderId:q.id,state,method:q.method,currency:q.currency,amountMinor:q.amountMinor,baseMinor:q.baseMinor,taxMinor:q.taxMinor,taxInclusive:q.taxInclusive,
   ...(result.approvalUrl?{approvalUrl:result.approvalUrl}:{}),...(result.methods?{methods:result.methods}:{}),...(result.bankDetails?{bankDetails:result.bankDetails}:{}),...(result.transferReference?{transferReference:result.transferReference}:{}),...(grant?{accessGranted:grant.fulfilled,brokerAcknowledged,expires:grant.expires??null}:{}),
   ...(refund?{refund}:{}),...(action==='invoice'&&result.invoice?{invoice:result.invoice}:{})};
+}
+
+/** Internal dedicated Paddle flow. The default-off local gate prevents starting it until provider acceptance. */
+export async function academyPaddleCheckoutAction(db,uid,input,{broker=null,now=Math.floor(Date.now()/1000)}={}){
+ if(!uidOK(uid)||!input||!['prepare','status'].includes(input.action))fail('PAYMENT_ACTION_INVALID',400);
+ const config=await db.prepare('SELECT enabled,paddle_enabled,paddle_automatic_fulfillment,environment FROM v2_payment_policy WHERE singleton').first();
+ if(config?.enabled!==true||config.paddle_enabled!==true)fail('PADDLE_CHECKOUT_DISABLED',503);
+ broker=broker??createAcademyBrokerClient();
+ let q;
+ if(input.action==='prepare'){
+  if(!exact(input,['action','requestRevision']))fail('PAYMENT_ACTION_INVALID',400);
+  q=await prepareAcademyPaymentOrder(db,uid,{requestRevision:input.requestRevision,method:'paddle'},now);
+ }else{
+  if(!exact(input,['action','orderId'])||!orderOK(input.orderId))fail('PAYMENT_ACTION_INVALID',400);
+  q=quote(await ownOrder(db,uid,input.orderId));
+ }
+ if(q.method!=='paddle'||config.environment!==q.environment)fail('PAYMENT_ACTION_INVALID',400);
+ const link=await ownLink(db,q.id);
+ const result=await broker({action:input.action==='prepare'&&!link?'paddle_prepare':'paddle_status',quote:q,...(link?{orderId:link.broker_order_id}:{})});
+ if(result.quoteDigest!==q.quoteDigest||link&&result.orderId!==link.broker_order_id)fail('PAYMENT_BROKER_ORDER_MISMATCH');
+ if(result.orderId!==null)await bindBroker(db,uid,q,result.orderId);
+ let grant=null,acknowledged=false;
+ if(['paid','fulfilled'].includes(result.state)&&result.receipt){
+  grant=await academyPaymentSettlementAdapter(db,async()=>result.receipt)(null);
+  if(grant.fulfilled){
+   try{const ack=await broker({action:'paddle_ack',quote:q,orderId:result.orderId});acknowledged=ack.state==='fulfilled';}catch{/* local record is durable; next check repeats ack */}
+  }
+ }
+ return {orderId:q.id,state:grant?.fulfilled?'fulfilled':grant?.receiptAccepted?'receipt_verified':result.state,method:'paddle',currency:q.currency,listedMinor:q.planAmountMinor,taxDeterminedByProvider:true,...(grant?{accessGranted:grant.fulfilled,expires:grant.expires??null,brokerAcknowledged:acknowledged}:{}),...(result.receipt?{paidMinor:result.receipt.amountMinor,taxMinor:result.receipt.providerTaxMinor,invoiceNumber:result.receipt.providerInvoiceNumber}:{})};
 }

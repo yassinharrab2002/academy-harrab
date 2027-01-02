@@ -9,12 +9,12 @@ const release='release-00000000-0000-0000-0000-000000000001',plan='v2-00000000-0
 const now=()=>Math.floor(Date.now()/1000);
 const uid='student-a',other='student-b';
 function fixture({currency='USD',environment='live',enabled=true,automatic=true,taxRate=0,taxInclusive=true}={}){
- const p={id:plan,price_minor:1234,currency,duration_days:30,revision:1,archived:false};
+ const p={id:plan,name:'Test curriculum',price_minor:1234,currency,duration_days:30,revision:1,archived:false};
  const snapshot={schema:2,settings:{availability:'available',registration:'open',catalog:'visible',default_locale:'en',revision:1},nodes:[{id:'node-00000000-0000-0000-0000-000000000001',kind:'course',parent_id:null,archived:false,revision:1}],legacyPlans:[],plans:[p],importLinks:[],legacyFingerprints:[],policies:[{policy:{...defaultDraft(),revision:1},link:{legacy:null,native:null}},{policy:{...defaultDraft(plan),revision:1},link:{legacy:null,native:plan}}]};
  const candidate={id:release,digest:snapshotDigest(snapshot),snapshot};
  const user=id=>({id,plan:'',expires:0,blocked:0,request:''});
  const req=id=>({uid:id,release_id:release,plan_id:plan,revision:1,state:'pending'});
- let state={users:{[uid]:user(uid),[other]:user(other)},requests:{[uid]:req(uid),[other]:req(other)},orders:{},receipts:{},fulfillments:{},assignments:{},refunds:{},refundResolutions:{},links:{},closures:{},queue:{},policy:{enabled,automatic_fulfillment:automatic,environment,tax_rate_basis_points:taxRate,tax_inclusive:taxInclusive}};
+ let state={users:{[uid]:user(uid),[other]:user(other)},requests:{[uid]:req(uid),[other]:req(other)},orders:{},receipts:{},fulfillments:{},assignments:{},refunds:{},refundResolutions:{},links:{},closures:{},queue:{},policy:{enabled,automatic_fulfillment:automatic,environment,tax_rate_basis_points:taxRate,tax_inclusive:taxInclusive,revision:0,paddle_enabled:false,paddle_automatic_fulfillment:false}};
  const db={
   get state(){return state},
   async withTransaction(fn){const prior=structuredClone(state);try{return await fn(db)}catch(e){state=prior;throw e}},
@@ -53,11 +53,11 @@ function fixture({currency='USD',environment='live',enabled=true,automatic=true,
     if(sql.startsWith('INSERT INTO v2_payment_closures')){state.closures[a[0]]={order_id:a[0],broker_order_id:a[1]};return {};}
     if(sql.startsWith("UPDATE v2_subscription_requests SET state='cancelled'")){const r=state.requests[a[1]];r.state='cancelled';r.revision++;return {};}
     if(sql.startsWith('INSERT INTO v2_payment_orders')){
-     const keys='id product uid request_revision release_id plan_id plan_revision plan_amount_minor base_minor tax_minor amount_minor tax_inclusive tax_rate_basis_points currency duration_days method environment quote_digest'.split(' ');
+     const keys='id product uid request_revision release_id plan_id plan_revision plan_amount_minor base_minor tax_minor amount_minor tax_inclusive tax_rate_basis_points currency duration_days method environment quote_digest paddle_binding_revision'.split(' ');
      state.orders[a[0]]=Object.fromEntries(keys.map((k,i)=>[k,a[i]]));return {id:a[0]};
     }
     if(sql.startsWith('INSERT INTO v2_payment_receipts')){
-     const keys='order_id product broker_receipt_id provider_transaction_id method environment amount_minor currency quote_digest'.split(' ');
+     const keys='order_id product broker_receipt_id provider_transaction_id method environment amount_minor currency quote_digest provider_subtotal_minor provider_tax_minor provider_invoice_number'.split(' ');
      if(Object.values(state.receipts).some(x=>x.broker_receipt_id===a[2]||(x.provider_transaction_id===a[3]&&x.method===a[4]&&x.environment===a[5])))return undefined;
      state.receipts[a[0]]=Object.fromEntries(keys.map((k,i)=>[k,a[i]]));return {order_id:a[0]};
     }
@@ -196,4 +196,29 @@ test('unlinked options do not invent a central order or enqueue a settlement',as
  assert.equal(result.state,'quoted');assert.equal(db.state.links[result.orderId],undefined);assert.equal(db.state.queue[result.orderId],undefined);
  await assert.rejects(academyCheckoutAction(db,uid,{action:'status',orderId:result.orderId},{broker:async e=>({orderId:null,quoteDigest:e.quote.quoteDigest,state:'paid'})}),/PAYMENT_BROKER_ORDER_MISMATCH/);
  const status=await academyCheckoutAction(db,uid,{action:'status',orderId:result.orderId},{broker});assert.equal(status.state,'quoted');
+});
+
+test('Paddle actual tax differs from quoted listed basis without double tax; gates fail closed',async()=>{
+ const db=fixture({taxInclusive:false,taxRate:1500});
+ await assert.rejects(prepare(db,uid,'paddle'),/PAYMENT_DISABLED/);
+ db.state.policy.paddle_enabled=true;
+ const q=await prepare(db,uid,'paddle');
+ assert.equal(q.amountMinor,1234);assert.equal(q.taxMinor,0);assert.equal(q.taxRateBasisPoints,0);assert.match(q.paddleBindingRevision,/^[a-f0-9]{64}$/);
+ const r=receiptFor(q,{amountMinor:1481,providerSubtotalMinor:1234,providerTaxMinor:247,providerInvoiceNumber:'INV-123',providerTransactionId:'txn_'+'a'.repeat(26)});
+ const {quoteDigest,...raw}=q;
+ assert.equal(matchAcademyReceipt(raw,r).amountMinor,1481);
+ assert.throws(()=>matchAcademyReceipt(raw,{...r,providerSubtotalMinor:1233,providerTaxMinor:248}));
+ assert.throws(()=>matchAcademyReceipt(raw,{...r,providerInvoiceNumber:'https://invalid.example'}));
+ const result=await academyPaymentSettlementAdapter(db,async()=>r)(null);
+ assert.equal(result.receiptAccepted,true);assert.equal(result.fulfilled,false);assert.equal(db.state.receipts[q.id].amount_minor,1481);
+ assert.equal(db.state.assignments[uid],undefined);
+ db.state.policy.paddle_automatic_fulfillment=true;
+ const granted=await fulfillAcceptedAcademyPayment(db,q.id,now());
+ assert.equal(granted.fulfilled,true);assert.equal(db.state.assignments[uid].payment_order_id,q.id);
+ const again=await fulfillAcceptedAcademyPayment(db,q.id,now());assert.equal(again.replayed,true);
+});
+
+test('Paddle quote digest matches central canonical contract',()=>{
+ const q={id:'academy-11111111-1111-4111-8111-111111111111',product:'academy-membership-v1',uid:'student-a',requestRevision:1,releaseId:'release-x',planId:'v2-11111111-1111-4111-8111-111111111111',planRevision:3,planAmountMinor:1200,baseMinor:1200,taxMinor:0,amountMinor:1200,taxInclusive:false,taxRateBasisPoints:0,currency:'USD',durationDays:45,method:'paddle',environment:'live',paddleBindingRevision:'a'.repeat(64)};
+ assert.equal(academyQuoteDigest(q),'2547610a5cbe17cd9b6df2b74cd9cd828a8cacb103eaa9e74bca70b9d509394f');
 });
