@@ -335,6 +335,26 @@ html[data-hc-academy]:not([data-hc-studio]) .portal :is(input:not([type=checkbox
 html[data-hc-academy]:not([data-hc-studio]) .portal .grid{gap:.6rem}
 html[data-hc-academy]:not([data-hc-studio]) .portal .grid>article{padding:.8rem;border-radius:9px}
 @media(max-width:900px){html[data-hc-academy]:not([data-hc-studio]) .portal :is(input,select,textarea){font-size:16px}html[data-hc-academy]:not([data-hc-studio]) .academyWorkspace{width:calc(100% - 1rem);gap:.5rem;padding-block:.5rem}}
+
+/* Scoped checkout surfaces: no change to payment routes, methods, or policies. */
+html[data-hc-academy] .hc-academy-billing{display:grid;gap:1rem;min-width:0}
+html[data-hc-academy] .hc-academy-billing .hc-billing-header{border:1px solid var(--hc-border);background:var(--hc-card);padding:1rem;border-radius:12px}
+html[data-hc-academy] .hc-academy-billing .hc-billing-header h2{margin:.35rem 0;font-size:1.55rem}
+html[data-hc-academy] .hc-academy-billing .hc-billing-eyebrow{display:flex;align-items:center;gap:.45rem;font-size:.8rem;font-weight:700}
+html[data-hc-academy] .hc-academy-billing .hc-billing-icon{width:1.2rem;height:1.2rem;flex:none}
+html[data-hc-academy] .hc-academy-billing .hc-billing-columns{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1rem;align-items:start}
+html[data-hc-academy] .hc-academy-billing .hc-billing-main{display:grid;gap:1rem;min-width:0}
+html[data-hc-academy] .hc-academy-billing .hc-billing-plan{border-radius:12px;padding:1rem;background:linear-gradient(140deg,#2855c2,#17317e);color:#fff}
+html[data-hc-academy] .hc-academy-billing .hc-billing-plan :is(h3,p,strong){color:#fff;margin:.35rem 0}
+html[data-hc-academy] .hc-academy-billing .hc-billing-plan strong{font-size:1.6rem;font-variant-numeric:tabular-nums}
+html[data-hc-academy] .hc-academy-billing .hc-billing-panel{min-width:0;border:1px solid var(--hc-border);background:var(--hc-card);padding:1rem;border-radius:12px}
+html[data-hc-academy] .hc-academy-billing :is(.hc-billing-panel,.hc-billing-history)>h3{display:flex;gap:.5rem;align-items:center;margin:0 0 .75rem}
+html[data-hc-academy] .hc-academy-billing .hc-billing-methods{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+html[data-hc-academy] .hc-academy-billing .hc-billing-methods button{width:100%;min-height:44px}
+html[data-hc-academy] .hc-academy-billing .hc-billing-history-grid{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+html[data-hc-academy] .hc-academy-billing [data-payment-result][hidden]{display:none!important}
+html[data-hc-academy] .hc-academy-billing [data-payment-result] :is(input,select,dd){max-width:100%;overflow-wrap:anywhere;min-width:0}
+@media(max-width:760px){html[data-hc-academy] .hc-academy-billing .hc-billing-columns{grid-template-columns:minmax(0,1fr)}html[data-hc-academy] .hc-academy-billing .hc-billing-history-grid{grid-template-columns:minmax(0,1fr)}}
 `;
 
 // The original encrypted shell's global mobile nav/header rules are deliberately
