@@ -6,7 +6,7 @@ import {snapshotDigest} from '../server/v2/release-candidate.mjs';
 import {defaultDraft} from '../server/v2/entitlements.mjs';
 import {renderStudentPayments,academyPaymentScript} from '../server/v2/payment-ui.mjs';
 import {checkedPaddleCustomerUrl} from '../server/v2/payment-broker.mjs';
-import {academyCheckoutAction,academyPaddleInvoice,academyPaddlePortal} from '../server/v2/payment-checkout.mjs';
+import {academyCheckoutAction,academyPaddleCheckoutAction,academyPaddleInvoice,academyPaddlePortal} from '../server/v2/payment-checkout.mjs';
 import {reconcileAcademyPayments} from '../server/v2/payment-reconcile.mjs';
 const release='release-00000000-0000-0000-0000-000000000001',plan='v2-00000000-0000-0000-0000-000000000001';
 const now=()=>Math.floor(Date.now()/1000);
@@ -30,7 +30,7 @@ function fixture({currency='USD',environment='live',enabled=true,automatic=true,
     if(sql.startsWith('SELECT release_id,config_revision'))return {release_id:release,config_revision:1};
     if(sql.startsWith('SELECT id,digest FROM v2_release_candidates'))return {id:release,digest:candidate.digest};
     if(sql.startsWith('SELECT id,digest,snapshot FROM v2_release_candidates'))return candidate;
-    if(sql.startsWith('SELECT enabled,automatic_fulfillment'))return state.policy;
+    if(sql.startsWith('SELECT enabled,automatic_fulfillment')||sql.startsWith('SELECT enabled,paddle_enabled'))return state.policy;
     if(sql.startsWith('SELECT id,plan,expires,blocked,request FROM users'))return state.users[a[0]];
     if(sql.startsWith("SELECT data FROM records WHERE kind='owner'"))return {data:'{"uid":"owner"}'};
     if(sql.startsWith('SELECT uid,release_id,plan_id,revision,state FROM v2_subscription_requests'))return state.requests[a[0]];
@@ -289,4 +289,24 @@ test('Paddle refund full classification follows actual gross rather than listed 
  await assert.rejects(acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1234',full:true,reference:'paddle-test'}));
  const partial=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1234',full:false,reference:'paddle-test'});assert.equal(partial.accessChanged,false);
  const full=await acceptVerifiedAcademyRefund(db,uid,q.id,q.quoteDigest,{completedMinor:'1481',full:true,reference:'paddle-full'});assert.equal(full.full,true);assert.equal(full.accessChanged,true);
+});
+
+test('verified Paddle cancellation closes only the exact pending revision, no link required',async()=>{
+ const db=fixture({taxInclusive:false});db.state.policy.paddle_enabled=true;
+ const q=await prepare(db,uid,'paddle');
+ const broker=async e=>{assert.equal(e.action,'paddle_cancel');assert.equal(e.quote.quoteDigest,q.quoteDigest);assert.equal(e.orderId,undefined);return {orderId:null,quoteDigest:q.quoteDigest,state:'cancelled'};};
+ const v=await academyPaddleCheckoutAction(db,uid,{action:'cancel',orderId:q.id},{broker});
+ assert.equal(v.state,'cancelled');assert.equal(db.state.requests[uid].state,'cancelled');assert.equal(db.state.requests[uid].revision,2);assert.equal(db.state.requests[other].state,'pending');
+ assert.equal(db.state.closures[q.id].broker_order_id,null);assert.deepEqual(db.state.receipts,{});assert.deepEqual(db.state.fulfillments,{});
+});
+test('unknown Paddle outcome, wrong digest or a local receipt never closes request',async()=>{
+ const db=fixture({taxInclusive:false});db.state.policy.paddle_enabled=true;
+ const q=await prepare(db,uid,'paddle');
+ for(const result of [{orderId:null,quoteDigest:q.quoteDigest,state:'review'},{orderId:null,quoteDigest:'f'.repeat(64),state:'cancelled'}]){
+  await assert.rejects(academyPaddleCheckoutAction(db,uid,{action:'cancel',orderId:q.id},{broker:async()=>result}));
+  assert.equal(db.state.requests[uid].state,'pending');assert.deepEqual(db.state.closures,{});
+ }
+ db.state.receipts[q.id]={order_id:q.id,method:'paddle',environment:'live'};
+ await assert.rejects(academyPaddleCheckoutAction(db,uid,{action:'cancel',orderId:q.id},{broker:async()=>({orderId:null,quoteDigest:q.quoteDigest,state:'cancelled'})}));
+ assert.equal(db.state.requests[uid].state,'pending');assert.deepEqual(db.state.closures,{});
 });
