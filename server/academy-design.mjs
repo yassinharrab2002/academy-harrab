@@ -356,7 +356,7 @@ html[data-hc-academy] .hc-academy-billing .hc-billing-history-grid{display:grid;
 html[data-hc-academy] .hc-academy-billing [data-payment-result][hidden]{display:none!important}
 html[data-hc-academy] .hc-academy-billing [data-payment-result] :is(input,select,dd){max-width:100%;overflow-wrap:anywhere;min-width:0}
 @media(max-width:760px){html[data-hc-academy] .hc-academy-billing .hc-billing-columns{grid-template-columns:minmax(0,1fr)}html[data-hc-academy] .hc-academy-billing .hc-billing-history-grid{grid-template-columns:minmax(0,1fr)}}
-`+academyHeroAtmosphereCSS;
+`+academyHeroAtmosphereCSS+`\nhtml[data-hc-academy] .hc-academy-billing .hc-paypal-mark{display:inline-block;vertical-align:middle;margin-inline-end:.45rem;background:#fff;border-radius:4px;padding:2px;box-sizing:content-box}\n`;
 
 // The original encrypted shell's global mobile nav/header rules are deliberately
 // overridden only for the new, presentation-owned surfaces.
