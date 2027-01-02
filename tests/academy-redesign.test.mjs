@@ -10,11 +10,12 @@ test('official Harrab Cloud icon and consistent responsive design are served loc
 });
 test('homepage uses actual owner-controlled plans and available lesson counts, not invented products',()=>{
  const cfg={title:'<test>',subtitle:'<example>',description:'description',minutes:17};
- const plans=[{active:true,name:'<owner plan>',price:25,currency:'MAD',days:30,minutes:60,description:'x'},{active:false,name:'hidden'}];
+ const plans=[{active:true,name:'<owner plan>',price:25,currency:'MAD',days:30,minutes:60,description:'x'},{active:false,name:'HC_TEST_PRIVATE_PLAN_NEVER_RENDER',description:'HC_TEST_PRIVATE_DESCRIPTION_NEVER_RENDER'}];
  for(const locale of ['ar','en']){
   const html=renderHomeBody(cfg,plans,false,[[{id:'a'}],[{id:'b'}]],locale);
   assert.match(html,/hc-academy-hero/);assert.match(html,/hc-hero-preview/);assert.match(html,/17 <small>/);assert.match(html,/&lt;owner plan&gt;/);
-  assert.doesNotMatch(html,/<owner plan>|hidden/);assert.match(html,/href="\/practice"/);assert.match(html,/href="\/login"/);
+  // Hidden plan fixtures must not appear, but aria-hidden is required for decorative SVG.
+  assert.doesNotMatch(html,/<owner plan>|HC_TEST_PRIVATE_PLAN_NEVER_RENDER|HC_TEST_PRIVATE_DESCRIPTION_NEVER_RENDER/);assert.match(html,/aria-hidden="true" focusable="false"/);assert.match(html,/href="\/practice"/);assert.match(html,/href="\/login"/);
   assert.match(renderPublicBody('courses',true,[[{}]],locale),/href="\/learn"/);
  }
 });
